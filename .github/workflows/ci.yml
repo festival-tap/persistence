@@ -1,93 +1,118 @@
 # ==============================================================================
-# SPEC (Source of Truth):
-# - Workflow: Persistence CI & GitHub Packages Publisher (`festival-tap/persistence`).
-# - Version Policy: Release version `1.0.0` across `com.festivaltap:persistence`,
-#   `com.festivaltap:core-ports`, and `com.sugarcoatlabs` persistence engines.
-# - Triggers: Runs on every push or pull request targeting `main`.
-# - Runtime & Build: Uses `ubuntu-latest` with Eclipse Temurin JDK 24 and Maven
-#   dependency caching (`actions/setup-java@v5`).
-# - Credentials & Repositories: Generates `${MAVEN_SETTINGS}` (`/tmp/settings.xml`)
-#   with `<server>` entries for `github-sugarcoat-labs-core`,
-#   `github-sugarcoat-labs-dynamodb`, `github-festival-tap-core-ports`, and
-#   `github-festival-tap` using `${env.GITHUB_ACTOR}` and `${env.PACKAGES_TOKEN}`
-#   (`secrets.GH_PACKAGES_TOKEN` falling back to `secrets.GITHUB_TOKEN`).
-# - Verification & Publishing:
-#     * All pushes and PRs targeting `main` run `mvn -B -s "${MAVEN_SETTINGS}" clean verify`.
-#     * Pushes to `main` also run `mvn -B -s "${MAVEN_SETTINGS}" deploy -DskipTests`
-#       to publish `com.festivaltap:persistence` (`1.0.0`) to GitHub Packages
-#       (`https://maven.pkg.github.com/festival-tap/persistence`).
-# - Permissions: Requires `contents: read` and `packages: write`.
+# SPEC: festival-tap/persistence CI Workflow
+# ------------------------------------------------------------------------------
+# 1. Triggers and Permissions:
+#    - Runs on push and pull_request events targeting main.
+#    - Grants contents: read and packages: write permissions.
+# 2. Layout and Toolchain Preconditions:
+#    - Provisions Temurin JDK 24 via actions/setup-java@v4.
+#    - Requires pom.xml, jdk/pom.xml, and aws/pom.xml in the reactor.
+#    - Requires jdk/src/main/java, jdk/src/test/java, aws/src/main/java, and
+#      aws/src/test/java; forbids jdk/src/java and aws/src/java.
+# 3. Maven Verification:
+#    - Isolates the local repository at ${{ github.workspace }}/.m2/repository.
+#    - Writes Maven settings defining <server><id>github</id> with
+#      GITHUB_ACTOR and GITHUB_TOKEN.
+#    - Executes mvn -B -s "${MAVEN_SETTINGS}" clean verify.
+# 4. Artifact Publication:
+#    - Runs mvn -B -s "${MAVEN_SETTINGS}" -pl jdk,aws -am deploy -DskipTests
+#      only when github.event_name == 'push' and github.ref == 'refs/heads/main'.
+#    - Publishes two packages to GitHub Packages:
+#      * com.festivaltap:jdk
+#      * com.festivaltap:aws
+#    - Resolves external dependencies (com.festivaltap:ports,
+#      com.sugarcoatlabs:persistence-engines-core,
+#      com.sugarcoatlabs:persistence-engines-dynamodb) from configured
+#      repositories and GitHub Packages.
 # ==============================================================================
 
-name: Persistence CI
+name: CI
 
+# --- 1. Triggers and Permissions ---
 on:
   push:
-    branches: [ main ]
+    branches:
+      - main
   pull_request:
-    branches: [ main ]
-
-permissions:
-  contents: read
-  packages: write
-
-env:
-  MAVEN_SETTINGS: /tmp/settings.xml
-  GITHUB_ACTOR: ${{ github.actor }}
-  PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
+    branches:
+      - main
 
 jobs:
-  build-and-test:
-    name: Build, Verify & Publish (JDK 24)
+  verify-and-publish:
+    name: Verify Multi-Module Build & Publish on Main
     runs-on: ubuntu-latest
 
+    permissions:
+      contents: read
+      packages: write
+
     steps:
+      # --- 2. Layout and Toolchain Preconditions ---
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v4
 
       - name: Set up JDK 24
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
-          java-version: '24'
-          distribution: 'temurin'
-          cache: 'maven'
+          java-version: "24"
+          distribution: "temurin"
+          cache: "maven"
 
-      - name: Configure Maven settings for GitHub Packages
+      - name: Verify module layout
+        shell: bash
         run: |
           set -euo pipefail
+          test -f pom.xml
+          test -f jdk/pom.xml
+          test -f aws/pom.xml
+          test -d jdk/src/main/java
+          test -d jdk/src/test/java
+          test -d aws/src/main/java
+          test -d aws/src/test/java
+          test ! -d jdk/src/java
+          test ! -d aws/src/java
+
+      # --- 3. Maven Verification ---
+      - name: Configure Maven settings for GitHub Packages
+        env:
+          MAVEN_SETTINGS: ${{ github.workspace }}/.github/maven-settings.xml
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$(dirname "${MAVEN_SETTINGS}")"
           cat << 'EOF' > "${MAVEN_SETTINGS}"
           <settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
                     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
                     xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0
-                                        http://maven.apache.org/xsd/settings-1.0.0.xsd">
+                                        https://maven.apache.org/xsd/settings-1.0.0.xsd">
             <servers>
               <server>
-                <id>github-sugarcoat-labs-core</id>
+                <id>github</id>
                 <username>${env.GITHUB_ACTOR}</username>
-                <password>${env.PACKAGES_TOKEN}</password>
-              </server>
-              <server>
-                <id>github-sugarcoat-labs-dynamodb</id>
-                <username>${env.GITHUB_ACTOR}</username>
-                <password>${env.PACKAGES_TOKEN}</password>
-              </server>
-              <server>
-                <id>github-festival-tap-core-ports</id>
-                <username>${env.GITHUB_ACTOR}</username>
-                <password>${env.PACKAGES_TOKEN}</password>
-              </server>
-              <server>
-                <id>github-festival-tap</id>
-                <username>${env.GITHUB_ACTOR}</username>
-                <password>${env.PACKAGES_TOKEN}</password>
+                <password>${env.GITHUB_TOKEN}</password>
               </server>
             </servers>
           </settings>
           EOF
 
-      - name: Build and run unit tests
+      - name: Run Maven clean verify
+        env:
+          MAVEN_OPTS: -Dmaven.repo.local=${{ github.workspace }}/.m2/repository
+          MAVEN_SETTINGS: ${{ github.workspace }}/.github/maven-settings.xml
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
         run: mvn -B -s "${MAVEN_SETTINGS}" clean verify
 
-      - name: Publish package to GitHub Packages
+      # --- 4. Artifact Publication ---
+      - name: Deploy com.festivaltap:jdk and com.festivaltap:aws to GitHub Packages on main push
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: mvn -B -s "${MAVEN_SETTINGS}" deploy -DskipTests
+        env:
+          MAVEN_OPTS: -Dmaven.repo.local=${{ github.workspace }}/.m2/repository
+          MAVEN_SETTINGS: ${{ github.workspace }}/.github/maven-settings.xml
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: mvn -B -s "${MAVEN_SETTINGS}" -pl jdk,aws -am deploy -DskipTests

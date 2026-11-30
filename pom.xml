@@ -10,22 +10,8 @@
     <version>1.0.0</version>
     <packaging>pom</packaging>
 
-    <name>Festival Tap - Persistence (Parent)</name>
-    <description>Production multi-module swappable JDK and AWS DynamoDB persistence adapters implementing outbound ports for festival-tap.</description>
-    <url>https://github.com/festival-tap/persistence</url>
-
-    <licenses>
-        <license>
-            <name>Apache License, Version 2.0</name>
-            <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
-        </license>
-    </licenses>
-
-    <scm>
-        <connection>scm:git:https://github.com/festival-tap/persistence.git</connection>
-        <developerConnection>scm:git:ssh://git@github.com/festival-tap/persistence.git</developerConnection>
-        <url>https://github.com/festival-tap/persistence</url>
-    </scm>
+    <name>Festival Tap - Persistence</name>
+    <description>Multi-module Java 24 persistence adapters for festival-tap built on sugarcoat-labs engines.</description>
 
     <modules>
         <module>jdk</module>
@@ -33,94 +19,48 @@
     </modules>
 
     <properties>
-        <maven.compiler.release>24</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-
-        <ports.version>1.0.0</ports.version>
-        <sugarcoat.version>1.0.0</sugarcoat.version>
-        <junit.version>5.11.4</junit.version>
-
-        <maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
-        <maven-surefire-plugin.version>3.6.1</maven-surefire-plugin.version>
-        <maven-jar-plugin.version>3.5.1</maven-jar-plugin.version>
-        <maven-source-plugin.version>3.3.1</maven-source-plugin.version>
-        <maven-javadoc-plugin.version>3.12.0</maven-javadoc-plugin.version>
-        <maven-deploy-plugin.version>3.2.0</maven-deploy-plugin.version>
-        <maven-enforcer-plugin.version>3.6.3</maven-enforcer-plugin.version>
+        <maven.compiler.release>24</maven.compiler.release>
+        <junit.jupiter.version>5.11.4</junit.jupiter.version>
+        <festivaltap.ports.version>1.0.0</festivaltap.ports.version>
+        <sugarcoat.persistence.version>1.0.0</sugarcoat.persistence.version>
     </properties>
 
     <dependencyManagement>
         <dependencies>
             <dependency>
                 <groupId>com.festivaltap</groupId>
-                <artifactId>persistence-jdk</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.festivaltap</groupId>
-                <artifactId>persistence-aws</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.festivaltap</groupId>
                 <artifactId>ports</artifactId>
-                <version>${ports.version}</version>
+                <version>${festivaltap.ports.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.festivaltap</groupId>
+                <artifactId>jdk</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.festivaltap</groupId>
+                <artifactId>aws</artifactId>
+                <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.sugarcoatlabs</groupId>
                 <artifactId>persistence-engines-core</artifactId>
-                <version>${sugarcoat.version}</version>
+                <version>${sugarcoat.persistence.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.sugarcoatlabs</groupId>
                 <artifactId>persistence-engines-dynamodb</artifactId>
-                <version>${sugarcoat.version}</version>
+                <version>${sugarcoat.persistence.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.junit.jupiter</groupId>
                 <artifactId>junit-jupiter</artifactId>
-                <version>${junit.version}</version>
+                <version>${junit.jupiter.version}</version>
                 <scope>test</scope>
             </dependency>
         </dependencies>
     </dependencyManagement>
-
-    <repositories>
-        <repository>
-            <id>github-sugarcoat-labs-core</id>
-            <name>GitHub Packages - persistence-engines-core</name>
-            <url>https://maven.pkg.github.com/sugarcoat-labs/persistence-engines-core</url>
-            <releases>
-                <enabled>true</enabled>
-            </releases>
-            <snapshots>
-                <enabled>false</enabled>
-            </snapshots>
-        </repository>
-        <repository>
-            <id>github-sugarcoat-labs-dynamodb</id>
-            <name>GitHub Packages - persistence-engines-dynamodb</name>
-            <url>https://maven.pkg.github.com/sugarcoat-labs/persistence-engines-dynamodb</url>
-            <releases>
-                <enabled>true</enabled>
-            </releases>
-            <snapshots>
-                <enabled>false</enabled>
-            </snapshots>
-        </repository>
-        <repository>
-            <id>github-festival-tap-ports</id>
-            <name>GitHub Packages - ports</name>
-            <url>https://maven.pkg.github.com/festival-tap/ports</url>
-            <releases>
-                <enabled>true</enabled>
-            </releases>
-            <snapshots>
-                <enabled>false</enabled>
-            </snapshots>
-        </repository>
-    </repositories>
 
     <build>
         <pluginManagement>
@@ -128,7 +68,7 @@
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-compiler-plugin</artifactId>
-                    <version>${maven-compiler-plugin.version}</version>
+                    <version>3.13.0</version>
                     <configuration>
                         <release>${maven.compiler.release}</release>
                     </configuration>
@@ -136,125 +76,19 @@
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-surefire-plugin</artifactId>
-                    <version>${maven-surefire-plugin.version}</version>
+                    <version>3.5.2</version>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-jar-plugin</artifactId>
-                    <version>${maven-jar-plugin.version}</version>
-                </plugin>
-                <plugin>
-                    <groupId>org.apache.maven.plugins</groupId>
-                    <artifactId>maven-source-plugin</artifactId>
-                    <version>${maven-source-plugin.version}</version>
-                    <executions>
-                        <execution>
-                            <id>attach-sources</id>
-                            <goals>
-                                <goal>jar-no-fork</goal>
-                            </goals>
-                        </execution>
-                    </executions>
-                </plugin>
-                <plugin>
-                    <groupId>org.apache.maven.plugins</groupId>
-                    <artifactId>maven-javadoc-plugin</artifactId>
-                    <version>${maven-javadoc-plugin.version}</version>
-                    <configuration>
-                        <release>${maven.compiler.release}</release>
-                        <failOnError>true</failOnError>
-                        <failOnWarnings>false</failOnWarnings>
-                        <doclint>none</doclint>
-                    </configuration>
-                    <executions>
-                        <execution>
-                            <id>attach-javadocs</id>
-                            <goals>
-                                <goal>jar</goal>
-                            </goals>
-                        </execution>
-                    </executions>
-                </plugin>
-                <plugin>
-                    <groupId>org.apache.maven.plugins</groupId>
-                    <artifactId>maven-deploy-plugin</artifactId>
-                    <version>${maven-deploy-plugin.version}</version>
+                    <version>3.4.2</version>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-enforcer-plugin</artifactId>
-                    <version>${maven-enforcer-plugin.version}</version>
+                    <version>3.5.0</version>
                 </plugin>
             </plugins>
         </pluginManagement>
-
-        <plugins>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-enforcer-plugin</artifactId>
-                <executions>
-                    <execution>
-                        <id>enforce-base-spec</id>
-                        <goals>
-                            <goal>enforce</goal>
-                        </goals>
-                        <configuration>
-                            <rules>
-                                <requireReleaseVersion>
-                                    <message>SNAPSHOT versions are not allowed for com.festivaltap:persistence; use a release version.</message>
-                                </requireReleaseVersion>
-                                <requireJavaVersion>
-                                    <version>[24,)</version>
-                                </requireJavaVersion>
-                                <bannedDependencies>
-                                    <searchTransitive>true</searchTransitive>
-                                    <excludes>
-                                        <exclude>com.festivaltap:core-domain</exclude>
-                                        <exclude>com.festivaltap:core</exclude>
-                                    </excludes>
-                                </bannedDependencies>
-                            </rules>
-                        </configuration>
-                    </execution>
-                </executions>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-compiler-plugin</artifactId>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-surefire-plugin</artifactId>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-jar-plugin</artifactId>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-source-plugin</artifactId>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-javadoc-plugin</artifactId>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-deploy-plugin</artifactId>
-            </plugin>
-        </plugins>
     </build>
-
-    <distributionManagement>
-        <repository>
-            <id>github-festival-tap</id>
-            <name>GitHub Packages - festival-tap/persistence</name>
-            <url>https://maven.pkg.github.com/festival-tap/persistence</url>
-        </repository>
-        <snapshotRepository>
-            <id>github-festival-tap</id>
-            <name>GitHub Packages - festival-tap/persistence</name>
-            <url>https://maven.pkg.github.com/festival-tap/persistence</url>
-        </snapshotRepository>
-    </distributionManagement>
 </project>

@@ -11,11 +11,11 @@
         <version>1.0.0</version>
     </parent>
 
-    <artifactId>persistence-jdk</artifactId>
+    <artifactId>jdk</artifactId>
     <packaging>jar</packaging>
 
-    <name>Festival Tap - Persistence Connector &amp; JDK Engine</name>
-    <description>Bridges festival-tap outbound ports to sugarcoat-labs persistence-engines-core and provides pure-JDK engine instantiation without AWS SDK dependencies.</description>
+    <name>Festival Tap - Persistence JDK</name>
+    <description>Outbound port connectors and pure-JDK persistence engine without AWS SDK dependencies.</description>
 
     <dependencies>
         <dependency>
@@ -37,25 +37,6 @@
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-jar-plugin</artifactId>
-                <configuration>
-                    <archive>
-                        <manifestEntries>
-                            <Automatic-Module-Name>com.festivaltap.persistence.jdk</Automatic-Module-Name>
-                        </manifestEntries>
-                    </archive>
-                </configuration>
-                <executions>
-                    <execution>
-                        <id>attach-test-jar</id>
-                        <goals>
-                            <goal>test-jar</goal>
-                        </goals>
-                    </execution>
-                </executions>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-enforcer-plugin</artifactId>
                 <executions>
                     <execution>
@@ -67,7 +48,7 @@
                             <rules>
                                 <bannedDependencies>
                                     <searchTransitive>true</searchTransitive>
-                                    <message>persistence-jdk must remain free of AWS SDK and DynamoDB dependencies.</message>
+                                    <message>jdk must remain free of AWS SDK and DynamoDB dependencies.</message>
                                     <excludes>
                                         <exclude>software.amazon.awssdk:*</exclude>
                                         <exclude>com.sugarcoatlabs:persistence-engines-dynamodb</exclude>

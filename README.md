@@ -2,126 +2,115 @@
 
 Swappable **Java 24** persistence adapters implementing the outbound repository and event-store ports of `com.festivaltap:ports` (JPMS module `com.festivaltap.core.ports`) for **festival-tap**.
 
-The repository is organized into **two modules**: the first module provides the `ports` connector and pure-JDK in-memory realizations (`JDKTapRegistry`, `JDKTapEventStore`, with zero AWS SDK dependencies), while the second module imports the first and adds only the AWS DynamoDB implementation.
+The repository is organized into **two modules** (`jdk` and `aws`): `jdk` provides the `ports` connector and pure-JDK in-memory realization (`Persistence.using(Jdk.inMemory())`, with zero AWS SDK dependencies), while `aws` imports `jdk` and provides the AWS DynamoDB realization (`Persistence.using(...)` with the DynamoDB engine) with a unified entry point and identical usage across both backends.
 
 ---
 
 ## Two-Module Architecture
 
-```text
+\```text
   festival-tap/ports (com.festivaltap.core.ports — boundary DTOs, outbound SPIs, FestivalException)
           ▲
           │  (compile)
           │
-  Module 1: Connector + Sugarcoat JDK Engine (persistence-engines-core, NO AWS SDK)
+  Module 1: jdk (com.festivaltap.persistence.jdk — connector + persistence-engines-core, NO AWS SDK)
           ▲
-          │  (compile — imports Module 1 connector, adds only AWS DynamoDB wiring)
+          │  (compile — imports jdk, adds only AWS DynamoDB wiring)
           │
-  Module 2: Sugarcoat AWS Engine (persistence-engines-dynamodb + AWS SDK v2)
-```
+  Module 2: aws (com.festivaltap.persistence.aws — persistence-engines-dynamodb + AWS SDK v2)
+\```
 
-* **Module 1 — Connector + Sugarcoat JDK Engine:** Implements `com.festival.tap.core.ports.out` (`TapRegistryPort`, `TapEventFetchingPort`, `TapEventPublishingPort`) over `sugarcoat-labs/persistence-engines-core` (`Jdk.inMemory()`, `StateStoreEngine`, `EventStreamEngine`), exposes pure-JDK realizations (`JDKTapRegistry`, `JDKTapEventStore`), and translates boundary DTOs (`TapDto`, `TapEventDto`) and boundary exceptions (`TapConflictException`, `InvalidTapCommandException`) without AWS SDK dependencies.
-* **Module 2 — Sugarcoat AWS Engine:** Consumes Module 1's connector directly and supplies only the AWS DynamoDB implementation (`DynamoDb.client(...)` from `sugarcoat-labs/persistence-engines-dynamodb`, AWS SDK v2 `DynamoDbClient`, and zero-framework `DynamoDbCodec` serializers), avoiding any duplicate port or exception translation logic.
+* **Module 1 (`jdk` — Connector + Sugarcoat JDK Engine):** Implements `com.festival.tap.core.ports.out` (`TapRegistryPort`, `TapEventFetchingPort`, `TapEventPublishingPort`) over `sugarcoat-labs/persistence-engines-core` (`Jdk.inMemory()`, `StateStoreEngine`, `EventStreamEngine`), exposes the single unified `Persistence.using(...)` entry point, and translates boundary DTOs (`TapDto`, `TapEventDto`) and boundary exceptions (`TapConflictException`, `InvalidTapCommandException`) without AWS SDK dependencies.
+* **Module 2 (`aws` — Sugarcoat AWS Engine):** Consumes `jdk` directly and supplies only the AWS DynamoDB engine wiring and codecs over `sugarcoat-labs/persistence-engines-dynamodb` and AWS SDK v2 `DynamoDbClient`, keeping usage and exception translation identical to `jdk`.
 
 ---
 
 ## Design Principles
 
-* **One Connector, Only AWS Added in Module 2:** Module 1 owns all port bridging and exception translation; Module 2 depends on Module 1 and writes only the AWS DynamoDB engine wiring and codecs.
-* **No AWS SDK Bloat in Pure-JDK / Local Loops:** Keeping Module 1 free of AWS SDK and DynamoDB engine dependencies lets unit, contract, and local integration tests run fast without pulling cloud SDKs.
+* **Unified `using(...)` Entry Point & Identical Usage:** Both `jdk` and `aws` are used through `Persistence.using(...)` and expose the same `Persistence.Adapters` contract without duplicate alternatives or divergent adapter APIs.
+* **No AWS SDK Bloat in Pure-JDK / Local Loops:** Keeping `jdk` free of AWS SDK and DynamoDB engine dependencies (enforced via `maven-enforcer-plugin`) lets unit, contract, and local integration tests run fast without pulling cloud SDKs.
 * **Boundary Contract Isolation (`ports` vs. `core`):** Adapters depend on `com.festivaltap:ports` (`TapDto`, `TapEventDto`, `TapConflictException`, `InvalidTapCommandException`, `FestivalException`) rather than coupling to internal `core` domain models or downcasting to internal domain exception subtypes.
 * **Zero-Framework Serialization:** DynamoDB codecs serialize and deserialize records without introducing reflection-heavy frameworks into the hexagon.
-* **Strict JPMS Encapsulation & Split-Package Avoidance:** Drawing on the `sugarcoat-labs` multi-module pattern, each module exports only its intended public package(s), keeps internal implementation/codec classes unexported, avoids placing classes under `com.festival.tap.core.ports.*`, and isolates AWS module directives to Module 2.
+* **Strict JPMS Encapsulation & Split-Package Avoidance:** Each module defines its own `module-info.java` (`com.festivaltap.persistence.jdk` and `com.festivaltap.persistence.aws`), exports only its intended public package(s), keeps internal implementation/codec classes unexported, and avoids placing classes under `com.festival.tap.core.ports.*`.
 
 ---
 
 ## Implemented Outbound Ports & Exception Translation (`com.festival.tap.core.ports.out`)
 
-| Port Interface | JDK / Connector Realization | Underlying Sugarcoat Engine | Responsibility & Boundary Translation |
+| Port Interface | Unified Adapter Realization | Underlying Sugarcoat Engine | Responsibility & Boundary Translation |
 | :--- | :--- | :--- | :--- |
-| `TapRegistryPort` | `JDKTapRegistry` (backed by engine connector) | `StateStoreEngine<String, TapDto>` | Stores and looks up tap configurations (`save`, `findById`, `findAll`, `exists`), translating duplicate entity errors into `InvalidTapCommandException`. |
-| `TapEventFetchingPort` | `JDKTapEventStore` (backed by engine connector) | `EventStreamEngine<String, UUID, TapEventDto>` | Reads tap event streams in ascending sequence order (`streamForTap`) and queries the current sequence number (`getCurrentSequenceNumber`). |
-| `TapEventPublishingPort` | `JDKTapEventStore` (backed by engine connector) | `EventStreamEngine<String, UUID, TapEventDto>` | Atomically appends tap events (`append`) with optimistic concurrency checks (`expectedSequenceNumber`), translating concurrency or duplicate event errors into `TapConflictException` (e.g., `SEQUENCE_CONFLICT`). |
+| `TapRegistryPort` | `adapters.tapRegistry()` | `StateStoreEngine<String, TapDto>` | Stores and looks up tap configurations (`save`, `findById`, `findAll`, `exists`), translating duplicate entity errors into `InvalidTapCommandException`. |
+| `TapEventFetchingPort` | `adapters.tapEventFetching()` | `EventStreamEngine<String, UUID, TapEventDto>` | Reads tap event streams in ascending sequence order (`streamForTap`) and queries the current sequence number (`getCurrentSequenceNumber`). |
+| `TapEventPublishingPort` | `adapters.tapEventPublishing()` | `EventStreamEngine<String, UUID, TapEventDto>` | Atomically appends tap events (`append`) with optimistic concurrency checks (`expectedSequenceNumber`), translating concurrency or duplicate event errors into `TapConflictException` (`SEQUENCE_CONFLICT`). |
 
 ---
 
 ## Usage
 
-### 1. Pure-JDK In-Memory Backend (Module 1: Connector + `persistence-engines-core`)
+### 1. Pure-JDK In-Memory Backend (`jdk` Module)
 
-```java
-Persistence.Adapters adapters = Persistence.jdk();
+\```java
+Persistence.Adapters adapters = Persistence.using(Jdk.inMemory());
 
 TapRegistryPort registry = adapters.tapRegistry();
 TapEventFetchingPort eventFetching = adapters.tapEventFetching();
 TapEventPublishingPort eventPublishing = adapters.tapEventPublishing();
-```
+\```
 
-Or directly via the JDK implementations:
+### 2. AWS DynamoDB Backend (`aws` Module — Identical Usage)
 
-```java
-TapRegistryPort registry = new JDKTapRegistry();
-JDKTapEventStore eventStore = new JDKTapEventStore();
-TapEventFetchingPort eventFetching = eventStore;
-TapEventPublishingPort eventPublishing = eventStore;
-```
-
-### 2. AWS DynamoDB Backend (Module 2: Reuses Module 1 + `persistence-engines-dynamodb`)
-
-```java
-DynamoDbClient dynamoDbClient = DynamoDbClient.create();
-Persistence.Adapters adapters = Persistence.aws(
-        dynamoDbClient,
-        "tap-configs",
-        "tap-events",
-        tapCodec,
-        tapEventCodec
+\```java
+Persistence.Adapters adapters = Persistence.using(
+DynamoDb.tables(dynamoDbClient, "tap-configs", "tap-events", tapCodec, tapEventCodec)
 );
 
 TapRegistryPort registry = adapters.tapRegistry();
 TapEventFetchingPort eventFetching = adapters.tapEventFetching();
 TapEventPublishingPort eventPublishing = adapters.tapEventPublishing();
-```
+\```
 
 ---
 
 ## Multi-Module Repository Layout & Testing Strategy
 
-```text
+\```text
 festival-tap/persistence/
 ├── pom.xml                                  # Parent POM (Java 24, multi-module build, enforcer & release config)
 ├── README.md
-├── connector-jdk/                           # Module 1: ports connector + persistence-engines-core (no AWS SDK)
+├── jdk/                                     # Module 1: ports connector + persistence-engines-core (no AWS SDK)
 │   ├── pom.xml
 │   └── src/
 │       ├── main/java/
 │       │   ├── module-info.java
-│       │   └── com/festivaltap/persistence/ # Persistence, JDKTapRegistry, JDKTapEventStore & engine connector
+│       │   └── com/festivaltap/persistence/ # Persistence.using(...) and port adapters
 │       └── test/java/                       # Fast pure-JDK unit, connector & exception-translation tests
-└── aws-dynamodb/                            # Module 2: depends on Module 1; adds only AWS DynamoDB engine & codecs
+└── aws/                                     # Module 2: depends on jdk; adds only AWS DynamoDB engine & codecs
     ├── pom.xml
     └── src/
         ├── main/java/
         │   ├── module-info.java
         │   └── com/festivaltap/persistence/aws/
         └── test/java/                       # DynamoDB codec & AWS engine integration/wiring tests
-```
+\```
 
-* **Module 1 Tests (`connector-jdk`):** Fast, zero-AWS unit and integration tests covering `JDKTapRegistry` (`TapRegistryPort`) and `JDKTapEventStore` (`TapEventFetchingPort` + `TapEventPublishingPort`) over the JDK engine—including chronological stream ordering, duplicate registration rejection (`InvalidTapCommandException`), and optimistic concurrency / duplicate event conflicts (`TapConflictException`).
-* **Module 2 Tests (`aws-dynamodb`):** Targeted tests verifying DynamoDB codec round-trip serialization (`TapDto` / `TapEventDto`) and AWS DynamoDB persistence wiring against the shared Module 1 connector without duplicating port-level test suites.
+* **Module 1 Tests (`jdk`):** Fast, zero-AWS unit and integration tests covering `Persistence.using(Jdk.inMemory())` (`TapRegistryPort`, `TapEventFetchingPort`, and `TapEventPublishingPort`) over the JDK engine—including stream ordering, duplicate registration rejection (`InvalidTapCommandException`), and optimistic concurrency / duplicate event conflicts (`TapConflictException`).
+* **Module 2 Tests (`aws`):** Targeted tests verifying DynamoDB codec round-trip serialization (`TapDto` / `TapEventDto`) and AWS DynamoDB persistence wiring via `Persistence.using(...)` against the shared `jdk` connector without duplicating port-level test suites.
 
 ---
 
 ## Build, Verification & CI/CD
 
-Requires **JDK 24+** and **Maven 3.9+** with access to `com.festivaltap:ports`, `com.sugarcoatlabs:persistence-engines-core`, and `com.sugarcoatlabs:persistence-engines-dynamodb` (locally in `~/.m2/repository` or via GitHub Packages).
+Requires **JDK 24+** and **Maven 3.9+** with access to `com.festivaltap:ports`, `com.sugarcoatlabs:persistence-engines-core`, and `com.sugarcoatlabs:persistence-engines-dynamodb` (locally in `~\/.m2\/repository` or via the `github-sugarcoat-labs-core` repository / GitHub Packages).
 
-```bash
+\```bash
 # Compile, enforce boundaries, and run tests across both modules
+mvn test
+
+# Full verification and packaging across all modules
 mvn clean verify
 
 # Install both module artifacts to local Maven repository (~/.m2/repository)
 mvn clean install
-```
+\```
 
-In CI (`.github/workflows/ci.yml`), pushes and pull requests to `main` run `mvn clean verify` across the multi-module build, while pushes to `main` publish artifacts to GitHub Packages (`https://maven.pkg.github.com/festival-tap/persistence`).
+In CI (`.github/workflows/ci.yml`), pushes and pull requests to `main` run `mvn clean verify` across the multi-module build, while pushes to `main` publish only `com.festivaltap:jdk` and `com.festivaltap:aws` to GitHub Packages (`https://maven.pkg.github.com/festival-tap/persistence`) via `mvn -B -s "\${MAVEN_SETTINGS}" -pl jdk,aws -am deploy -DskipTests`.
