@@ -20,6 +20,12 @@ import java.util.UUID;
 public final class DynamoDbTapEventCodec implements DynamoDbCodec<TapEvent> {
 
     /**
+     * Creates a new {@link DynamoDbTapEventCodec} instance.
+     */
+    public DynamoDbTapEventCodec() {
+    }
+
+    /**
      * Encodes a {@link TapEvent} as
      * {@code <sequenceNumber>|<eventId>|<tapId>|<status>|<occurredAt>}.
      *

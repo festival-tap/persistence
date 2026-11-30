@@ -17,6 +17,12 @@ import java.util.Objects;
 public final class DynamoDbTapCodec implements DynamoDbCodec<Tap> {
 
     /**
+     * Creates a new {@link DynamoDbTapCodec} instance.
+     */
+    public DynamoDbTapCodec() {
+    }
+
+    /**
      * Encodes a {@link Tap} as {@code <id>|<flowVolume>}.
      *
      * @param item tap record to encode; must not be null
