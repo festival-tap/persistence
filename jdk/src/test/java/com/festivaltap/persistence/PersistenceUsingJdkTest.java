@@ -1,7 +1,7 @@
 package com.festivaltap.persistence;
 
-import com.festivaltap.core.ports.dto.TapDto;
-import com.festivaltap.core.ports.dto.TapEventDto;
+import com.festivaltap.core.model.Tap;
+import com.festivaltap.core.model.TapEvent;
 import com.sugarcoatlabs.persistence.Jdk;
 import com.sugarcoatlabs.persistence.event.EventStreamEngine;
 import com.sugarcoatlabs.persistence.state.StateStoreEngine;
@@ -35,12 +35,12 @@ class PersistenceUsingJdkTest extends AbstractPersistenceContractTest {
         var pipeline = Jdk.inMemory();
         return new PersistenceEngine() {
             @Override
-            public StateStoreEngine<String, TapDto> tapStateStore() {
+            public StateStoreEngine<String, Tap> tapStateStore() {
                 return pipeline.stateStore();
             }
 
             @Override
-            public EventStreamEngine<String, UUID, TapEventDto> tapEventStream() {
+            public EventStreamEngine<String, UUID, TapEvent> tapEventStream() {
                 return pipeline.eventStream();
             }
         };

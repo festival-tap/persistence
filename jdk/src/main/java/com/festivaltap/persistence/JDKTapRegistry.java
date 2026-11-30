@@ -1,7 +1,7 @@
 package com.festivaltap.persistence;
 
-import com.festivaltap.core.ports.dto.TapDto;
-import com.festivaltap.core.ports.exception.InvalidTapCommandException;
+import com.festivaltap.core.exception.InvalidTapCommandException;
+import com.festivaltap.core.model.Tap;
 import com.festivaltap.core.ports.out.TapRegistryPort;
 import com.sugarcoatlabs.persistence.exception.DuplicateEntityException;
 import com.sugarcoatlabs.persistence.state.StateStoreEngine;
@@ -16,37 +16,37 @@ import java.util.Optional;
  *
  * <h2>Methods</h2>
  * <ol>
- *   <li>{@link #save(TapDto)} &mdash; persists a new {@link TapDto} if absent, throwing
+ *   <li>{@link #save(Tap)} &mdash; persists a new {@link Tap} if absent, throwing
  *       {@link InvalidTapCommandException} on duplicate keys.</li>
- *   <li>{@link #findById(String)} &mdash; retrieves an optional {@link TapDto} by tap ID.</li>
- *   <li>{@link #findAll()} &mdash; returns all registered {@link TapDto} records.</li>
+ *   <li>{@link #findById(String)} &mdash; retrieves an optional {@link Tap} by tap ID.</li>
+ *   <li>{@link #findAll()} &mdash; returns all registered {@link Tap} records.</li>
  *   <li>{@link #exists(String)} &mdash; checks whether a tap with the given ID exists.</li>
  * </ol>
  */
 final class JDKTapRegistry implements TapRegistryPort {
 
-    private final StateStoreEngine<String, TapDto> store;
+    private final StateStoreEngine<String, Tap> store;
 
     /**
      * Creates a tap registry adapter backed by the given state store engine.
      *
-     * @param store state store engine keyed by tap ID for {@link TapDto} values; must not be null
+     * @param store state store engine keyed by tap ID for {@link Tap} values; must not be null
      * @throws NullPointerException if {@code store} is {@code null}
      */
-    JDKTapRegistry(StateStoreEngine<String, TapDto> store) {
+    JDKTapRegistry(StateStoreEngine<String, Tap> store) {
         this.store = Objects.requireNonNull(store, "store must not be null");
     }
 
     /**
-     * Saves a new {@link TapDto} in the underlying store if no entry with {@code tap.id()}
+     * Saves a new {@link Tap} in the underlying store if no entry with {@code tap.id()}
      * already exists.
      *
-     * @param tap tap DTO to persist; must not be null
+     * @param tap tap entity to persist; must not be null
      * @throws NullPointerException if {@code tap} is {@code null}
      * @throws InvalidTapCommandException if a tap with {@code tap.id()} already exists
      */
     @Override
-    public void save(TapDto tap) {
+    public void save(Tap tap) {
         Objects.requireNonNull(tap, "tap must not be null");
         try {
             store.putIfAbsent(tap.id(), tap);
@@ -56,25 +56,25 @@ final class JDKTapRegistry implements TapRegistryPort {
     }
 
     /**
-     * Finds a {@link TapDto} by its unique tap identifier.
+     * Finds a {@link Tap} by its unique tap identifier.
      *
      * @param tapId identifier of the tap; must not be null
-     * @return an {@link Optional} containing the matching {@link TapDto}, or empty if not found
+     * @return an {@link Optional} containing the matching {@link Tap}, or empty if not found
      * @throws NullPointerException if {@code tapId} is {@code null}
      */
     @Override
-    public Optional<TapDto> findById(String tapId) {
+    public Optional<Tap> findById(String tapId) {
         Objects.requireNonNull(tapId, "tapId must not be null");
         return store.findById(tapId);
     }
 
     /**
-     * Returns all {@link TapDto} entries currently present in the store.
+     * Returns all {@link Tap} entries currently present in the store.
      *
-     * @return list of all stored {@link TapDto} records
+     * @return list of all stored {@link Tap} records
      */
     @Override
-    public List<TapDto> findAll() {
+    public List<Tap> findAll() {
         return store.findAll();
     }
 

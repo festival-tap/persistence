@@ -1,9 +1,9 @@
 package com.festivaltap.persistence;
 
-import com.festivaltap.core.ports.dto.TapDto;
-import com.festivaltap.core.ports.dto.TapEventDto;
-import com.festivaltap.core.ports.exception.InvalidTapCommandException;
-import com.festivaltap.core.ports.exception.TapConflictException;
+import com.festivaltap.core.exception.InvalidTapCommandException;
+import com.festivaltap.core.exception.SequenceConflictException;
+import com.festivaltap.core.model.Tap;
+import com.festivaltap.core.model.TapEvent;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -51,7 +51,7 @@ public abstract class AbstractPersistenceContractTest {
     @Test
     public void registryAndDuplicateRejectionWorkViaUnifiedEntryPoint() {
         Persistence.Adapters adapters = Persistence.using(createEngine());
-        TapDto tap = new TapDto("tap-1", 12.5);
+        Tap tap = new Tap("tap-1", 12.5);
 
         adapters.tapRegistry().save(tap);
 
@@ -70,8 +70,8 @@ public abstract class AbstractPersistenceContractTest {
     @Test
     public void eventStreamOrderingAndConflictTranslationWorkViaUnifiedEntryPoint() {
         Persistence.Adapters adapters = Persistence.using(createEngine());
-        TapEventDto first = new TapEventDto(1L, UUID.randomUUID(), "tap-1", "POURED", Instant.now());
-        TapEventDto second = new TapEventDto(2L, UUID.randomUUID(), "tap-1", "POURED", Instant.now());
+        TapEvent first = new TapEvent(1L, UUID.randomUUID(), "tap-1", "POURED", Instant.now());
+        TapEvent second = new TapEvent(2L, UUID.randomUUID(), "tap-1", "POURED", Instant.now());
 
         adapters.tapEventPublishing().append(first, 1L);
         adapters.tapEventPublishing().append(second, 2L);
@@ -79,6 +79,6 @@ public abstract class AbstractPersistenceContractTest {
         assertEquals(2L, adapters.tapEventFetching().getCurrentSequenceNumber("tap-1"));
         assertEquals(List.of(first, second), adapters.tapEventFetching().streamForTap("tap-1"));
         final var eventPublishing = adapters.tapEventPublishing();
-        assertThrows(TapConflictException.class, () -> eventPublishing.append(second, 2L));
+        assertThrows(SequenceConflictException.class, () -> eventPublishing.append(second, 2L));
     }
 }

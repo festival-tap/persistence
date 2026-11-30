@@ -1,7 +1,7 @@
 package com.festivaltap.persistence;
 
-import com.festivaltap.core.ports.dto.TapDto;
-import com.festivaltap.core.ports.dto.TapEventDto;
+import com.festivaltap.core.model.Tap;
+import com.festivaltap.core.model.TapEvent;
 import com.sugarcoatlabs.persistence.event.EventStreamEngine;
 import com.sugarcoatlabs.persistence.state.StateStoreEngine;
 import java.util.UUID;
@@ -12,26 +12,26 @@ import java.util.UUID;
  *
  * <h2>Methods</h2>
  * <ol>
- *   <li>{@link #tapStateStore()} &mdash; provides the state store engine managing {@link TapDto}
+ *   <li>{@link #tapStateStore()} &mdash; provides the state store engine managing {@link Tap}
  *       records keyed by tap ID.</li>
  *   <li>{@link #tapEventStream()} &mdash; provides the event stream engine managing
- *       {@link TapEventDto} records keyed by tap ID and event {@link UUID}.</li>
+ *       {@link TapEvent} records keyed by tap ID and event {@link UUID}.</li>
  * </ol>
  */
 public interface PersistenceEngine {
 
     /**
-     * Returns the state store engine for {@link TapDto} entities keyed by tap identifier.
+     * Returns the state store engine for {@link Tap} entities keyed by tap identifier.
      *
      * @return state store engine for tap state persistence
      */
-    StateStoreEngine<String, TapDto> tapStateStore();
+    StateStoreEngine<String, Tap> tapStateStore();
 
     /**
-     * Returns the event stream engine for {@link TapEventDto} records keyed by tap identifier and
+     * Returns the event stream engine for {@link TapEvent} records keyed by tap identifier and
      * event {@link UUID}.
      *
      * @return event stream engine for tap event persistence
      */
-    EventStreamEngine<String, UUID, TapEventDto> tapEventStream();
+    EventStreamEngine<String, UUID, TapEvent> tapEventStream();
 }

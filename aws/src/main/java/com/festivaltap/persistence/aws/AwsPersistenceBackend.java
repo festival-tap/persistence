@@ -1,7 +1,7 @@
 package com.festivaltap.persistence.aws;
 
-import com.festivaltap.core.ports.dto.TapDto;
-import com.festivaltap.core.ports.dto.TapEventDto;
+import com.festivaltap.core.model.Tap;
+import com.festivaltap.core.model.TapEvent;
 import com.festivaltap.persistence.PersistenceEngine;
 import com.sugarcoatlabs.persistence.dynamodb.DynamoDb;
 import com.sugarcoatlabs.persistence.dynamodb.DynamoDbCodec;
@@ -14,7 +14,7 @@ import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 /**
  * AWS DynamoDB {@link PersistenceEngine} implementation that wires generic
  * {@code sugarcoat-labs} DynamoDB state store and event stream engines to
- * {@code festival-tap} boundary DTOs ({@link TapDto} and {@link TapEventDto}).
+ * {@code festival-tap} domain models ({@link Tap} and {@link TapEvent}).
  *
  * <p>This class acts as a thin wiring adapter over {@link DynamoDb} and does not
  * re-test underlying DynamoDB engine behavior already verified by {@code sugarcoat-labs}.
@@ -31,12 +31,12 @@ import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
  */
 public final class AwsPersistenceBackend implements PersistenceEngine {
 
-    private final StateStoreEngine<String, TapDto> stateStore;
-    private final EventStreamEngine<String, UUID, TapEventDto> eventStream;
+    private final StateStoreEngine<String, Tap> stateStore;
+    private final EventStreamEngine<String, UUID, TapEvent> eventStream;
 
     private AwsPersistenceBackend(
-            StateStoreEngine<String, TapDto> stateStore,
-            EventStreamEngine<String, UUID, TapEventDto> eventStream
+            StateStoreEngine<String, Tap> stateStore,
+            EventStreamEngine<String, UUID, TapEvent> eventStream
     ) {
         this.stateStore = Objects.requireNonNull(stateStore, "stateStore must not be null");
         this.eventStream = Objects.requireNonNull(eventStream, "eventStream must not be null");
@@ -47,10 +47,10 @@ public final class AwsPersistenceBackend implements PersistenceEngine {
      * and record codecs.
      *
      * @param dynamoDbClient AWS SDK v2 DynamoDB client used to access the tables; must not be null
-     * @param tapTableName name of the DynamoDB table storing {@link TapDto} state; must not be null
-     * @param eventTableName name of the DynamoDB table storing {@link TapEventDto} events; must not be null
-     * @param tapCodec codec encoding and decoding {@link TapDto} values; must not be null
-     * @param tapEventCodec codec encoding and decoding {@link TapEventDto} values; must not be null
+     * @param tapTableName name of the DynamoDB table storing {@link Tap} state; must not be null
+     * @param eventTableName name of the DynamoDB table storing {@link TapEvent} events; must not be null
+     * @param tapCodec codec encoding and decoding {@link Tap} values; must not be null
+     * @param tapEventCodec codec encoding and decoding {@link TapEvent} values; must not be null
      * @return a configured {@link AwsPersistenceBackend} instance
      * @throws NullPointerException if any argument is {@code null}
      */
@@ -67,11 +67,11 @@ public final class AwsPersistenceBackend implements PersistenceEngine {
         Objects.requireNonNull(tapCodec, "tapCodec must not be null");
         Objects.requireNonNull(tapEventCodec, "tapEventCodec must not be null");
 
-        StateStoreEngine<String, TapDto> store = DynamoDb.client(dynamoDbClient)
+        StateStoreEngine<String, Tap> store = DynamoDb.client(dynamoDbClient)
                 .table(tapTableName)
                 .stateStore(DynamoDbCodec.strings(), tapCodec);
 
-        EventStreamEngine<String, UUID, TapEventDto> stream = DynamoDb.client(dynamoDbClient)
+        EventStreamEngine<String, UUID, TapEvent> stream = DynamoDb.client(dynamoDbClient)
                 .table(eventTableName)
                 .eventStream(DynamoDbCodec.strings(), DynamoDbCodec.uuids(), tapEventCodec);
 
@@ -79,23 +79,23 @@ public final class AwsPersistenceBackend implements PersistenceEngine {
     }
 
     /**
-     * Returns the DynamoDB-backed state store engine for {@link TapDto} entries keyed by tap ID.
+     * Returns the DynamoDB-backed state store engine for {@link Tap} entries keyed by tap ID.
      *
      * @return the configured {@link StateStoreEngine} instance
      */
     @Override
-    public StateStoreEngine<String, TapDto> tapStateStore() {
+    public StateStoreEngine<String, Tap> tapStateStore() {
         return stateStore;
     }
 
     /**
-     * Returns the DynamoDB-backed event stream engine for {@link TapEventDto} entries partitioned
+     * Returns the DynamoDB-backed event stream engine for {@link TapEvent} entries partitioned
      * by tap ID and keyed by event {@link UUID}.
      *
      * @return the configured {@link EventStreamEngine} instance
      */
     @Override
-    public EventStreamEngine<String, UUID, TapEventDto> tapEventStream() {
+    public EventStreamEngine<String, UUID, TapEvent> tapEventStream() {
         return eventStream;
     }
 }

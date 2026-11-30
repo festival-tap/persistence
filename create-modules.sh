@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Ensure we are at the repository root
 if [[ ! -f "pom.xml" || ! -d "jdk" || ! -d "aws" ]]; then
   echo "Error: Run this script from the repository root (~/mydev/festival-tap/persistence)." >&2
   exit 1
+fi
+
+CORE_PORTS_JAR="$(find "${HOME}/.m2/repository" -name "core-ports-1.0.0.jar" | head -n 1)"
+if [[ -n "${CORE_PORTS_JAR}" ]]; then
+  echo "=== core-ports module-info ==="
+  javap --module-path "${CORE_PORTS_JAR}" -d "${CORE_PORTS_JAR}" 2>/dev/null || \
+    unzip -p "${CORE_PORTS_JAR}" module-info.class | strings | head -n 20 || true
 fi
 
 mkdir -p \
@@ -16,8 +22,8 @@ mkdir -p \
 cat << 'EOF' > jdk/src/main/java/com/festivaltap/persistence/PersistenceEngine.java
 package com.festivaltap.persistence;
 
-import com.festivaltap.core.ports.dto.TapDto;
-import com.festivaltap.core.ports.dto.TapEventDto;
+import com.festivaltap.core.model.Tap;
+import com.festivaltap.core.model.TapEvent;
 import com.sugarcoatlabs.persistence.event.EventStreamEngine;
 import com.sugarcoatlabs.persistence.state.StateStoreEngine;
 import java.util.UUID;
@@ -28,28 +34,28 @@ import java.util.UUID;
  *
  * <h2>Methods</h2>
  * <ol>
- *   <li>{@link #tapStateStore()} &mdash; provides the state store engine managing {@link TapDto}
+ *   <li>{@link #tapStateStore()} &mdash; provides the state store engine managing {@link Tap}
  *       records keyed by tap ID.</li>
  *   <li>{@link #tapEventStream()} &mdash; provides the event stream engine managing
- *       {@link TapEventDto} records keyed by tap ID and event {@link UUID}.</li>
+ *       {@link TapEvent} records keyed by tap ID and event {@link UUID}.</li>
  * </ol>
  */
 public interface PersistenceEngine {
 
     /**
-     * Returns the state store engine for {@link TapDto} entities keyed by tap identifier.
+     * Returns the state store engine for {@link Tap} entities keyed by tap identifier.
      *
      * @return state store engine for tap state persistence
      */
-    StateStoreEngine<String, TapDto> tapStateStore();
+    StateStoreEngine<String, Tap> tapStateStore();
 
     /**
-     * Returns the event stream engine for {@link TapEventDto} records keyed by tap identifier and
+     * Returns the event stream engine for {@link TapEvent} records keyed by tap identifier and
      * event {@link UUID}.
      *
      * @return event stream engine for tap event persistence
      */
-    EventStreamEngine<String, UUID, TapEventDto> tapEventStream();
+    EventStreamEngine<String, UUID, TapEvent> tapEventStream();
 }
 EOF
 
@@ -124,8 +130,8 @@ EOF
 cat << 'EOF' > jdk/src/main/java/com/festivaltap/persistence/JDKTapRegistry.java
 package com.festivaltap.persistence;
 
-import com.festivaltap.core.ports.dto.TapDto;
-import com.festivaltap.core.ports.exception.InvalidTapCommandException;
+import com.festivaltap.core.exception.InvalidTapCommandException;
+import com.festivaltap.core.model.Tap;
 import com.festivaltap.core.ports.out.TapRegistryPort;
 import com.sugarcoatlabs.persistence.exception.DuplicateEntityException;
 import com.sugarcoatlabs.persistence.state.StateStoreEngine;
@@ -140,37 +146,37 @@ import java.util.Optional;
  *
  * <h2>Methods</h2>
  * <ol>
- *   <li>{@link #save(TapDto)} &mdash; persists a new {@link TapDto} if absent, throwing
+ *   <li>{@link #save(Tap)} &mdash; persists a new {@link Tap} if absent, throwing
  *       {@link InvalidTapCommandException} on duplicate keys.</li>
- *   <li>{@link #findById(String)} &mdash; retrieves an optional {@link TapDto} by tap ID.</li>
- *   <li>{@link #findAll()} &mdash; returns all registered {@link TapDto} records.</li>
+ *   <li>{@link #findById(String)} &mdash; retrieves an optional {@link Tap} by tap ID.</li>
+ *   <li>{@link #findAll()} &mdash; returns all registered {@link Tap} records.</li>
  *   <li>{@link #exists(String)} &mdash; checks whether a tap with the given ID exists.</li>
  * </ol>
  */
 final class JDKTapRegistry implements TapRegistryPort {
 
-    private final StateStoreEngine<String, TapDto> store;
+    private final StateStoreEngine<String, Tap> store;
 
     /**
      * Creates a tap registry adapter backed by the given state store engine.
      *
-     * @param store state store engine keyed by tap ID for {@link TapDto} values; must not be null
+     * @param store state store engine keyed by tap ID for {@link Tap} values; must not be null
      * @throws NullPointerException if {@code store} is {@code null}
      */
-    JDKTapRegistry(StateStoreEngine<String, TapDto> store) {
+    JDKTapRegistry(StateStoreEngine<String, Tap> store) {
         this.store = Objects.requireNonNull(store, "store must not be null");
     }
 
     /**
-     * Saves a new {@link TapDto} in the underlying store if no entry with {@code tap.id()}
+     * Saves a new {@link Tap} in the underlying store if no entry with {@code tap.id()}
      * already exists.
      *
-     * @param tap tap DTO to persist; must not be null
+     * @param tap tap entity to persist; must not be null
      * @throws NullPointerException if {@code tap} is {@code null}
      * @throws InvalidTapCommandException if a tap with {@code tap.id()} already exists
      */
     @Override
-    public void save(TapDto tap) {
+    public void save(Tap tap) {
         Objects.requireNonNull(tap, "tap must not be null");
         try {
             store.putIfAbsent(tap.id(), tap);
@@ -180,25 +186,25 @@ final class JDKTapRegistry implements TapRegistryPort {
     }
 
     /**
-     * Finds a {@link TapDto} by its unique tap identifier.
+     * Finds a {@link Tap} by its unique tap identifier.
      *
      * @param tapId identifier of the tap; must not be null
-     * @return an {@link Optional} containing the matching {@link TapDto}, or empty if not found
+     * @return an {@link Optional} containing the matching {@link Tap}, or empty if not found
      * @throws NullPointerException if {@code tapId} is {@code null}
      */
     @Override
-    public Optional<TapDto> findById(String tapId) {
+    public Optional<Tap> findById(String tapId) {
         Objects.requireNonNull(tapId, "tapId must not be null");
         return store.findById(tapId);
     }
 
     /**
-     * Returns all {@link TapDto} entries currently present in the store.
+     * Returns all {@link Tap} entries currently present in the store.
      *
-     * @return list of all stored {@link TapDto} records
+     * @return list of all stored {@link Tap} records
      */
     @Override
-    public List<TapDto> findAll() {
+    public List<Tap> findAll() {
         return store.findAll();
     }
 
@@ -220,8 +226,8 @@ EOF
 cat << 'EOF' > jdk/src/main/java/com/festivaltap/persistence/JDKTapEventStore.java
 package com.festivaltap.persistence;
 
-import com.festivaltap.core.ports.dto.TapEventDto;
-import com.festivaltap.core.ports.exception.TapConflictException;
+import com.festivaltap.core.exception.SequenceConflictException;
+import com.festivaltap.core.model.TapEvent;
 import com.festivaltap.core.ports.out.TapEventFetchingPort;
 import com.festivaltap.core.ports.out.TapEventPublishingPort;
 import com.sugarcoatlabs.persistence.event.EventStreamEngine;
@@ -233,7 +239,7 @@ import java.util.UUID;
 
 /**
  * Package-private holder grouping pure-JDK port adapters over an {@link EventStreamEngine}
- * for {@link TapEventDto} streams.
+ * for {@link TapEvent} streams.
  *
  * <h2>Nested Types</h2>
  * <ol>
@@ -261,7 +267,7 @@ final class JDKTapEventStore {
      */
     static final class FetchingAdapter implements TapEventFetchingPort {
 
-        private final EventStreamEngine<String, UUID, TapEventDto> stream;
+        private final EventStreamEngine<String, UUID, TapEvent> stream;
 
         /**
          * Creates a fetching adapter backed by the given event stream engine.
@@ -269,19 +275,19 @@ final class JDKTapEventStore {
          * @param stream event stream engine keyed by tap ID and event {@link UUID}; must not be null
          * @throws NullPointerException if {@code stream} is {@code null}
          */
-        FetchingAdapter(EventStreamEngine<String, UUID, TapEventDto> stream) {
+        FetchingAdapter(EventStreamEngine<String, UUID, TapEvent> stream) {
             this.stream = Objects.requireNonNull(stream, "stream must not be null");
         }
 
         /**
-         * Returns the ordered list of {@link TapEventDto} records for the specified tap.
+         * Returns the ordered list of {@link TapEvent} records for the specified tap.
          *
          * @param tapId identifier of the tap; must not be null
          * @return list of events for the given tap
          * @throws NullPointerException if {@code tapId} is {@code null}
          */
         @Override
-        public List<TapEventDto> streamForTap(String tapId) {
+        public List<TapEvent> streamForTap(String tapId) {
             Objects.requireNonNull(tapId, "tapId must not be null");
             return stream.stream(tapId);
         }
@@ -302,18 +308,19 @@ final class JDKTapEventStore {
 
     /**
      * Pure-JDK {@link TapEventPublishingPort} adapter delegating event appends to an
-     * {@link EventStreamEngine} and translating stream conflicts into {@link TapConflictException}.
+     * {@link EventStreamEngine} and translating stream conflicts into
+     * {@link SequenceConflictException}.
      *
      * <h2>Methods</h2>
      * <ol>
-     *   <li>{@link #append(TapEventDto, long)} &mdash; appends a {@link TapEventDto} at an
+     *   <li>{@link #append(TapEvent, long)} &mdash; appends a {@link TapEvent} at an
      *       expected sequence number, translating concurrency or duplicate errors into
-     *       {@link TapConflictException}.</li>
+     *       {@link SequenceConflictException}.</li>
      * </ol>
      */
     static final class PublishingAdapter implements TapEventPublishingPort {
 
-        private final EventStreamEngine<String, UUID, TapEventDto> stream;
+        private final EventStreamEngine<String, UUID, TapEvent> stream;
 
         /**
          * Creates a publishing adapter backed by the given event stream engine.
@@ -321,22 +328,22 @@ final class JDKTapEventStore {
          * @param stream event stream engine keyed by tap ID and event {@link UUID}; must not be null
          * @throws NullPointerException if {@code stream} is {@code null}
          */
-        PublishingAdapter(EventStreamEngine<String, UUID, TapEventDto> stream) {
+        PublishingAdapter(EventStreamEngine<String, UUID, TapEvent> stream) {
             this.stream = Objects.requireNonNull(stream, "stream must not be null");
         }
 
         /**
-         * Appends a {@link TapEventDto} to the tap's event stream when the expected sequence
+         * Appends a {@link TapEvent} to the tap's event stream when the expected sequence
          * number matches and the event ID is not a duplicate.
          *
-         * @param event event DTO to append; must not be null
+         * @param event event record to append; must not be null
          * @param expectedSequenceNumber expected current stream sequence number before appending
          * @throws NullPointerException if {@code event} is {@code null}
-         * @throws TapConflictException if {@link OptimisticConcurrencyException} or
+         * @throws SequenceConflictException if {@link OptimisticConcurrencyException} or
          *         {@link DuplicateEventException} occurs
          */
         @Override
-        public void append(TapEventDto event, long expectedSequenceNumber) {
+        public void append(TapEvent event, long expectedSequenceNumber) {
             Objects.requireNonNull(event, "event must not be null");
             try {
                 stream.append(
@@ -347,7 +354,7 @@ final class JDKTapEventStore {
                         event
                 );
             } catch (OptimisticConcurrencyException | DuplicateEventException ex) {
-                throw new TapConflictException(
+                throw new SequenceConflictException(
                         "Conflict appending event " + event.eventId() + " for tap " + event.tapId()
                                 + " at expected sequence " + expectedSequenceNumber,
                         ex
@@ -361,8 +368,8 @@ EOF
 cat << 'EOF' > aws/src/main/java/com/festivaltap/persistence/aws/AwsPersistenceBackend.java
 package com.festivaltap.persistence.aws;
 
-import com.festivaltap.core.ports.dto.TapDto;
-import com.festivaltap.core.ports.dto.TapEventDto;
+import com.festivaltap.core.model.Tap;
+import com.festivaltap.core.model.TapEvent;
 import com.festivaltap.persistence.PersistenceEngine;
 import com.sugarcoatlabs.persistence.dynamodb.DynamoDb;
 import com.sugarcoatlabs.persistence.dynamodb.DynamoDbCodec;
@@ -375,7 +382,7 @@ import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 /**
  * AWS DynamoDB {@link PersistenceEngine} implementation that wires generic
  * {@code sugarcoat-labs} DynamoDB state store and event stream engines to
- * {@code festival-tap} boundary DTOs ({@link TapDto} and {@link TapEventDto}).
+ * {@code festival-tap} domain models ({@link Tap} and {@link TapEvent}).
  *
  * <p>This class acts as a thin wiring adapter over {@link DynamoDb} and does not
  * re-test underlying DynamoDB engine behavior already verified by {@code sugarcoat-labs}.
@@ -392,12 +399,12 @@ import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
  */
 public final class AwsPersistenceBackend implements PersistenceEngine {
 
-    private final StateStoreEngine<String, TapDto> stateStore;
-    private final EventStreamEngine<String, UUID, TapEventDto> eventStream;
+    private final StateStoreEngine<String, Tap> stateStore;
+    private final EventStreamEngine<String, UUID, TapEvent> eventStream;
 
     private AwsPersistenceBackend(
-            StateStoreEngine<String, TapDto> stateStore,
-            EventStreamEngine<String, UUID, TapEventDto> eventStream
+            StateStoreEngine<String, Tap> stateStore,
+            EventStreamEngine<String, UUID, TapEvent> eventStream
     ) {
         this.stateStore = Objects.requireNonNull(stateStore, "stateStore must not be null");
         this.eventStream = Objects.requireNonNull(eventStream, "eventStream must not be null");
@@ -408,10 +415,10 @@ public final class AwsPersistenceBackend implements PersistenceEngine {
      * and record codecs.
      *
      * @param dynamoDbClient AWS SDK v2 DynamoDB client used to access the tables; must not be null
-     * @param tapTableName name of the DynamoDB table storing {@link TapDto} state; must not be null
-     * @param eventTableName name of the DynamoDB table storing {@link TapEventDto} events; must not be null
-     * @param tapCodec codec encoding and decoding {@link TapDto} values; must not be null
-     * @param tapEventCodec codec encoding and decoding {@link TapEventDto} values; must not be null
+     * @param tapTableName name of the DynamoDB table storing {@link Tap} state; must not be null
+     * @param eventTableName name of the DynamoDB table storing {@link TapEvent} events; must not be null
+     * @param tapCodec codec encoding and decoding {@link Tap} values; must not be null
+     * @param tapEventCodec codec encoding and decoding {@link TapEvent} values; must not be null
      * @return a configured {@link AwsPersistenceBackend} instance
      * @throws NullPointerException if any argument is {@code null}
      */
@@ -428,11 +435,11 @@ public final class AwsPersistenceBackend implements PersistenceEngine {
         Objects.requireNonNull(tapCodec, "tapCodec must not be null");
         Objects.requireNonNull(tapEventCodec, "tapEventCodec must not be null");
 
-        StateStoreEngine<String, TapDto> store = DynamoDb.client(dynamoDbClient)
+        StateStoreEngine<String, Tap> store = DynamoDb.client(dynamoDbClient)
                 .table(tapTableName)
                 .stateStore(DynamoDbCodec.strings(), tapCodec);
 
-        EventStreamEngine<String, UUID, TapEventDto> stream = DynamoDb.client(dynamoDbClient)
+        EventStreamEngine<String, UUID, TapEvent> stream = DynamoDb.client(dynamoDbClient)
                 .table(eventTableName)
                 .eventStream(DynamoDbCodec.strings(), DynamoDbCodec.uuids(), tapEventCodec);
 
@@ -440,23 +447,23 @@ public final class AwsPersistenceBackend implements PersistenceEngine {
     }
 
     /**
-     * Returns the DynamoDB-backed state store engine for {@link TapDto} entries keyed by tap ID.
+     * Returns the DynamoDB-backed state store engine for {@link Tap} entries keyed by tap ID.
      *
      * @return the configured {@link StateStoreEngine} instance
      */
     @Override
-    public StateStoreEngine<String, TapDto> tapStateStore() {
+    public StateStoreEngine<String, Tap> tapStateStore() {
         return stateStore;
     }
 
     /**
-     * Returns the DynamoDB-backed event stream engine for {@link TapEventDto} entries partitioned
+     * Returns the DynamoDB-backed event stream engine for {@link TapEvent} entries partitioned
      * by tap ID and keyed by event {@link UUID}.
      *
      * @return the configured {@link EventStreamEngine} instance
      */
     @Override
-    public EventStreamEngine<String, UUID, TapEventDto> tapEventStream() {
+    public EventStreamEngine<String, UUID, TapEvent> tapEventStream() {
         return eventStream;
     }
 }
@@ -465,53 +472,53 @@ EOF
 cat << 'EOF' > aws/src/main/java/com/festivaltap/persistence/aws/DynamoDbTapCodec.java
 package com.festivaltap.persistence.aws;
 
-import com.festivaltap.core.ports.dto.TapDto;
+import com.festivaltap.core.model.Tap;
 import com.sugarcoatlabs.persistence.dynamodb.DynamoDbCodec;
 import java.util.Objects;
 
 /**
- * Zero-framework {@link DynamoDbCodec} converting {@link TapDto} instances to and from
+ * Zero-framework {@link DynamoDbCodec} converting {@link Tap} instances to and from
  * pipe-delimited strings ({@code id|flowVolume}) for DynamoDB storage.
  *
  * <h2>Methods</h2>
  * <ol>
- *   <li>{@link #encode(TapDto)} &mdash; serializes a {@link TapDto} into a delimited string.</li>
- *   <li>{@link #decode(String)} &mdash; parses a delimited string back into a {@link TapDto}.</li>
+ *   <li>{@link #encode(Tap)} &mdash; serializes a {@link Tap} into a delimited string.</li>
+ *   <li>{@link #decode(String)} &mdash; parses a delimited string back into a {@link Tap}.</li>
  * </ol>
  */
-public final class DynamoDbTapCodec implements DynamoDbCodec<TapDto> {
+public final class DynamoDbTapCodec implements DynamoDbCodec<Tap> {
 
     /**
-     * Encodes a {@link TapDto} as {@code <id>|<flowVolume>}.
+     * Encodes a {@link Tap} as {@code <id>|<flowVolume>}.
      *
-     * @param item tap DTO to encode; must not be null
+     * @param item tap record to encode; must not be null
      * @return pipe-delimited string representation of the tap
      * @throws NullPointerException if {@code item} is {@code null}
      */
     @Override
-    public String encode(TapDto item) {
+    public String encode(Tap item) {
         Objects.requireNonNull(item, "item must not be null");
         return item.id() + "|" + Double.toString(item.flowVolume());
     }
 
     /**
-     * Decodes a pipe-delimited string ({@code <id>|<flowVolume>}) into a {@link TapDto}.
+     * Decodes a pipe-delimited string ({@code <id>|<flowVolume>}) into a {@link Tap}.
      *
      * @param raw encoded string to decode; must not be null
-     * @return decoded {@link TapDto} instance
+     * @return decoded {@link Tap} instance
      * @throws NullPointerException if {@code raw} is {@code null}
      * @throws IllegalArgumentException if the delimiter is missing or the flow volume is not a valid {@code double}
      */
     @Override
-    public TapDto decode(String raw) {
+    public Tap decode(String raw) {
         Objects.requireNonNull(raw, "raw must not be null");
         int sep = raw.indexOf('|');
         if (sep < 0) {
-            throw new IllegalArgumentException("Invalid encoded TapDto: " + raw);
+            throw new IllegalArgumentException("Invalid encoded Tap: " + raw);
         }
         String id = raw.substring(0, sep);
         double flowVolume = Double.parseDouble(raw.substring(sep + 1));
-        return new TapDto(id, flowVolume);
+        return new Tap(id, flowVolume);
     }
 }
 EOF
@@ -519,35 +526,35 @@ EOF
 cat << 'EOF' > aws/src/main/java/com/festivaltap/persistence/aws/DynamoDbTapEventCodec.java
 package com.festivaltap.persistence.aws;
 
-import com.festivaltap.core.ports.dto.TapEventDto;
+import com.festivaltap.core.model.TapEvent;
 import com.sugarcoatlabs.persistence.dynamodb.DynamoDbCodec;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Zero-framework {@link DynamoDbCodec} converting {@link TapEventDto} instances to and from
+ * Zero-framework {@link DynamoDbCodec} converting {@link TapEvent} instances to and from
  * pipe-delimited strings ({@code sequenceNumber|eventId|tapId|status|occurredAt}) for
  * DynamoDB storage.
  *
  * <h2>Methods</h2>
  * <ol>
- *   <li>{@link #encode(TapEventDto)} &mdash; serializes a {@link TapEventDto} into a delimited string.</li>
- *   <li>{@link #decode(String)} &mdash; parses a delimited string back into a {@link TapEventDto}.</li>
+ *   <li>{@link #encode(TapEvent)} &mdash; serializes a {@link TapEvent} into a delimited string.</li>
+ *   <li>{@link #decode(String)} &mdash; parses a delimited string back into a {@link TapEvent}.</li>
  * </ol>
  */
-public final class DynamoDbTapEventCodec implements DynamoDbCodec<TapEventDto> {
+public final class DynamoDbTapEventCodec implements DynamoDbCodec<TapEvent> {
 
     /**
-     * Encodes a {@link TapEventDto} as
+     * Encodes a {@link TapEvent} as
      * {@code <sequenceNumber>|<eventId>|<tapId>|<status>|<occurredAt>}.
      *
-     * @param item tap event DTO to encode; must not be null
+     * @param item tap event record to encode; must not be null
      * @return pipe-delimited string representation of the tap event
      * @throws NullPointerException if {@code item} is {@code null}
      */
     @Override
-    public String encode(TapEventDto item) {
+    public String encode(TapEvent item) {
         Objects.requireNonNull(item, "item must not be null");
         return item.sequenceNumber()
                 + "|" + item.eventId()
@@ -559,22 +566,22 @@ public final class DynamoDbTapEventCodec implements DynamoDbCodec<TapEventDto> {
     /**
      * Decodes a pipe-delimited string
      * ({@code <sequenceNumber>|<eventId>|<tapId>|<status>|<occurredAt>}) into a
-     * {@link TapEventDto}.
+     * {@link TapEvent}.
      *
      * @param raw encoded string to decode; must not be null
-     * @return decoded {@link TapEventDto} instance
+     * @return decoded {@link TapEvent} instance
      * @throws NullPointerException if {@code raw} is {@code null}
      * @throws IllegalArgumentException if the string does not contain five pipe-delimited parts
      *         or any field fails parsing ({@code long}, {@link UUID}, or {@link Instant})
      */
     @Override
-    public TapEventDto decode(String raw) {
+    public TapEvent decode(String raw) {
         Objects.requireNonNull(raw, "raw must not be null");
         String[] parts = raw.split("\\|", 5);
         if (parts.length != 5) {
-            throw new IllegalArgumentException("Invalid encoded TapEventDto: " + raw);
+            throw new IllegalArgumentException("Invalid encoded TapEvent: " + raw);
         }
-        return new TapEventDto(
+        return new TapEvent(
                 Long.parseLong(parts[0]),
                 UUID.fromString(parts[1]),
                 parts[2],
@@ -588,10 +595,10 @@ EOF
 cat << 'EOF' > jdk/src/test/java/com/festivaltap/persistence/AbstractPersistenceContractTest.java
 package com.festivaltap.persistence;
 
-import com.festivaltap.core.ports.dto.TapDto;
-import com.festivaltap.core.ports.dto.TapEventDto;
-import com.festivaltap.core.ports.exception.InvalidTapCommandException;
-import com.festivaltap.core.ports.exception.TapConflictException;
+import com.festivaltap.core.exception.InvalidTapCommandException;
+import com.festivaltap.core.exception.SequenceConflictException;
+import com.festivaltap.core.model.Tap;
+import com.festivaltap.core.model.TapEvent;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -639,7 +646,7 @@ public abstract class AbstractPersistenceContractTest {
     @Test
     public void registryAndDuplicateRejectionWorkViaUnifiedEntryPoint() {
         Persistence.Adapters adapters = Persistence.using(createEngine());
-        TapDto tap = new TapDto("tap-1", 12.5);
+        Tap tap = new Tap("tap-1", 12.5);
 
         adapters.tapRegistry().save(tap);
 
@@ -658,8 +665,8 @@ public abstract class AbstractPersistenceContractTest {
     @Test
     public void eventStreamOrderingAndConflictTranslationWorkViaUnifiedEntryPoint() {
         Persistence.Adapters adapters = Persistence.using(createEngine());
-        TapEventDto first = new TapEventDto(1L, UUID.randomUUID(), "tap-1", "POURED", Instant.now());
-        TapEventDto second = new TapEventDto(2L, UUID.randomUUID(), "tap-1", "POURED", Instant.now());
+        TapEvent first = new TapEvent(1L, UUID.randomUUID(), "tap-1", "POURED", Instant.now());
+        TapEvent second = new TapEvent(2L, UUID.randomUUID(), "tap-1", "POURED", Instant.now());
 
         adapters.tapEventPublishing().append(first, 1L);
         adapters.tapEventPublishing().append(second, 2L);
@@ -667,7 +674,7 @@ public abstract class AbstractPersistenceContractTest {
         assertEquals(2L, adapters.tapEventFetching().getCurrentSequenceNumber("tap-1"));
         assertEquals(List.of(first, second), adapters.tapEventFetching().streamForTap("tap-1"));
         final var eventPublishing = adapters.tapEventPublishing();
-        assertThrows(TapConflictException.class, () -> eventPublishing.append(second, 2L));
+        assertThrows(SequenceConflictException.class, () -> eventPublishing.append(second, 2L));
     }
 }
 EOF
@@ -675,8 +682,8 @@ EOF
 cat << 'EOF' > jdk/src/test/java/com/festivaltap/persistence/PersistenceUsingJdkTest.java
 package com.festivaltap.persistence;
 
-import com.festivaltap.core.ports.dto.TapDto;
-import com.festivaltap.core.ports.dto.TapEventDto;
+import com.festivaltap.core.model.Tap;
+import com.festivaltap.core.model.TapEvent;
 import com.sugarcoatlabs.persistence.Jdk;
 import com.sugarcoatlabs.persistence.event.EventStreamEngine;
 import com.sugarcoatlabs.persistence.state.StateStoreEngine;
@@ -710,12 +717,12 @@ class PersistenceUsingJdkTest extends AbstractPersistenceContractTest {
         var pipeline = Jdk.inMemory();
         return new PersistenceEngine() {
             @Override
-            public StateStoreEngine<String, TapDto> tapStateStore() {
+            public StateStoreEngine<String, Tap> tapStateStore() {
                 return pipeline.stateStore();
             }
 
             @Override
-            public EventStreamEngine<String, UUID, TapEventDto> tapEventStream() {
+            public EventStreamEngine<String, UUID, TapEvent> tapEventStream() {
                 return pipeline.eventStream();
             }
         };
@@ -737,8 +744,8 @@ EOF
 cat << 'EOF' > aws/src/test/java/com/festivaltap/persistence/aws/PersistenceUsingAwsTest.java
 package com.festivaltap.persistence.aws;
 
-import com.festivaltap.core.ports.dto.TapDto;
-import com.festivaltap.core.ports.dto.TapEventDto;
+import com.festivaltap.core.model.Tap;
+import com.festivaltap.core.model.TapEvent;
 import com.festivaltap.persistence.AbstractPersistenceContractTest;
 import com.festivaltap.persistence.Persistence;
 import com.festivaltap.persistence.PersistenceEngine;
@@ -763,9 +770,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  *   <li>{@link #createEngine()} &mdash; provides a {@link PersistenceEngine} instance for
  *       running inherited adapter wiring and contract checks.</li>
  *   <li>{@link #tapCodecRoundTripsString()} &mdash; verifies encoding and decoding of
- *       {@link TapDto} via {@link DynamoDbTapCodec}.</li>
+ *       {@link Tap} via {@link DynamoDbTapCodec}.</li>
  *   <li>{@link #tapEventCodecRoundTripsString()} &mdash; verifies encoding and decoding of
- *       {@link TapEventDto} via {@link DynamoDbTapEventCodec}.</li>
+ *       {@link TapEvent} via {@link DynamoDbTapEventCodec}.</li>
  *   <li>{@link #persistenceUsingContractMatchesAdaptersType()} &mdash; verifies that
  *       {@link Persistence.Adapters} is accessible in the AWS test module.</li>
  * </ol>
@@ -784,25 +791,25 @@ class PersistenceUsingAwsTest extends AbstractPersistenceContractTest {
         var pipeline = Jdk.inMemory();
         return new PersistenceEngine() {
             @Override
-            public StateStoreEngine<String, TapDto> tapStateStore() {
+            public StateStoreEngine<String, Tap> tapStateStore() {
                 return pipeline.stateStore();
             }
 
             @Override
-            public EventStreamEngine<String, UUID, TapEventDto> tapEventStream() {
+            public EventStreamEngine<String, UUID, TapEvent> tapEventStream() {
                 return pipeline.eventStream();
             }
         };
     }
 
     /**
-     * Verifies round-trip string serialization and deserialization for {@link TapDto} using
+     * Verifies round-trip string serialization and deserialization for {@link Tap} using
      * {@link DynamoDbTapCodec}.
      */
     @Test
     void tapCodecRoundTripsString() {
         var codec = new DynamoDbTapCodec();
-        var original = new TapDto("tap-aws-1", 25.5);
+        var original = new Tap("tap-aws-1", 25.5);
 
         var encoded = codec.encode(original);
         var decoded = codec.decode(encoded);
@@ -812,7 +819,7 @@ class PersistenceUsingAwsTest extends AbstractPersistenceContractTest {
     }
 
     /**
-     * Verifies round-trip string serialization and deserialization for {@link TapEventDto} using
+     * Verifies round-trip string serialization and deserialization for {@link TapEvent} using
      * {@link DynamoDbTapEventCodec}.
      */
     @Test
@@ -820,7 +827,7 @@ class PersistenceUsingAwsTest extends AbstractPersistenceContractTest {
         var codec = new DynamoDbTapEventCodec();
         var eventId = UUID.fromString("11111111-1111-1111-1111-111111111111");
         var occurredAt = Instant.parse("2026-11-30T04:00:00Z");
-        var original = new TapEventDto(3L, eventId, "tap-aws-1", "POURED", occurredAt);
+        var original = new TapEvent(3L, eventId, "tap-aws-1", "POURED", occurredAt);
 
         var encoded = codec.encode(original);
         var decoded = codec.decode(encoded);
@@ -841,5 +848,5 @@ EOF
 
 git status
 git add -A
-git commit -m "fix(persistence): use com.festivaltap.core.ports package names"
+git commit -m "fix(persistence): align domain models and exceptions with core-ports 1.0.0"
 git push origin main

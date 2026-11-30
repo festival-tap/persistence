@@ -1,7 +1,7 @@
 package com.festivaltap.persistence.aws;
 
-import com.festivaltap.core.ports.dto.TapDto;
-import com.festivaltap.core.ports.dto.TapEventDto;
+import com.festivaltap.core.model.Tap;
+import com.festivaltap.core.model.TapEvent;
 import com.festivaltap.persistence.AbstractPersistenceContractTest;
 import com.festivaltap.persistence.Persistence;
 import com.festivaltap.persistence.PersistenceEngine;
@@ -26,9 +26,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  *   <li>{@link #createEngine()} &mdash; provides a {@link PersistenceEngine} instance for
  *       running inherited adapter wiring and contract checks.</li>
  *   <li>{@link #tapCodecRoundTripsString()} &mdash; verifies encoding and decoding of
- *       {@link TapDto} via {@link DynamoDbTapCodec}.</li>
+ *       {@link Tap} via {@link DynamoDbTapCodec}.</li>
  *   <li>{@link #tapEventCodecRoundTripsString()} &mdash; verifies encoding and decoding of
- *       {@link TapEventDto} via {@link DynamoDbTapEventCodec}.</li>
+ *       {@link TapEvent} via {@link DynamoDbTapEventCodec}.</li>
  *   <li>{@link #persistenceUsingContractMatchesAdaptersType()} &mdash; verifies that
  *       {@link Persistence.Adapters} is accessible in the AWS test module.</li>
  * </ol>
@@ -47,25 +47,25 @@ class PersistenceUsingAwsTest extends AbstractPersistenceContractTest {
         var pipeline = Jdk.inMemory();
         return new PersistenceEngine() {
             @Override
-            public StateStoreEngine<String, TapDto> tapStateStore() {
+            public StateStoreEngine<String, Tap> tapStateStore() {
                 return pipeline.stateStore();
             }
 
             @Override
-            public EventStreamEngine<String, UUID, TapEventDto> tapEventStream() {
+            public EventStreamEngine<String, UUID, TapEvent> tapEventStream() {
                 return pipeline.eventStream();
             }
         };
     }
 
     /**
-     * Verifies round-trip string serialization and deserialization for {@link TapDto} using
+     * Verifies round-trip string serialization and deserialization for {@link Tap} using
      * {@link DynamoDbTapCodec}.
      */
     @Test
     void tapCodecRoundTripsString() {
         var codec = new DynamoDbTapCodec();
-        var original = new TapDto("tap-aws-1", 25.5);
+        var original = new Tap("tap-aws-1", 25.5);
 
         var encoded = codec.encode(original);
         var decoded = codec.decode(encoded);
@@ -75,7 +75,7 @@ class PersistenceUsingAwsTest extends AbstractPersistenceContractTest {
     }
 
     /**
-     * Verifies round-trip string serialization and deserialization for {@link TapEventDto} using
+     * Verifies round-trip string serialization and deserialization for {@link TapEvent} using
      * {@link DynamoDbTapEventCodec}.
      */
     @Test
@@ -83,7 +83,7 @@ class PersistenceUsingAwsTest extends AbstractPersistenceContractTest {
         var codec = new DynamoDbTapEventCodec();
         var eventId = UUID.fromString("11111111-1111-1111-1111-111111111111");
         var occurredAt = Instant.parse("2026-11-30T04:00:00Z");
-        var original = new TapEventDto(3L, eventId, "tap-aws-1", "POURED", occurredAt);
+        var original = new TapEvent(3L, eventId, "tap-aws-1", "POURED", occurredAt);
 
         var encoded = codec.encode(original);
         var decoded = codec.decode(encoded);
