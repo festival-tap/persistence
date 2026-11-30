@@ -1,34 +1,5 @@
-# ==============================================================================
-# SPEC: festival-tap/persistence CI Workflow
-# ------------------------------------------------------------------------------
-# 1. Triggers and Permissions:
-#    - Runs on push and pull_request events targeting main.
-#    - Grants contents: read and packages: write permissions.
-# 2. Layout and Toolchain Preconditions:
-#    - Provisions Temurin JDK 24 via actions/setup-java@v4.
-#    - Requires pom.xml, jdk/pom.xml, and aws/pom.xml in the reactor.
-#    - Requires jdk/src/main/java, jdk/src/test/java, aws/src/main/java, and
-#      aws/src/test/java; forbids jdk/src/java and aws/src/java.
-# 3. Maven Verification:
-#    - Isolates the local repository at ${{ github.workspace }}/.m2/repository.
-#    - Writes Maven settings defining <server><id>github</id> with
-#      GITHUB_ACTOR and GITHUB_TOKEN.
-#    - Executes mvn -B -s "${MAVEN_SETTINGS}" clean verify.
-# 4. Artifact Publication:
-#    - Runs mvn -B -s "${MAVEN_SETTINGS}" -pl jdk,aws -am deploy -DskipTests
-#      only when github.event_name == 'push' and github.ref == 'refs/heads/main'.
-#    - Publishes two packages to GitHub Packages:
-#      * com.festivaltap:jdk
-#      * com.festivaltap:aws
-#    - Resolves external dependencies (com.festivaltap:ports,
-#      com.sugarcoatlabs:persistence-engines-core,
-#      com.sugarcoatlabs:persistence-engines-dynamodb) from configured
-#      repositories and GitHub Packages.
-# ==============================================================================
-
 name: CI
 
-# --- 1. Triggers and Permissions ---
 on:
   push:
     branches:
@@ -47,7 +18,6 @@ jobs:
       packages: write
 
     steps:
-      # --- 2. Layout and Toolchain Preconditions ---
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -72,7 +42,6 @@ jobs:
           test ! -d jdk/src/java
           test ! -d aws/src/java
 
-      # --- 3. Maven Verification ---
       - name: Configure Maven settings for GitHub Packages
         env:
           MAVEN_SETTINGS: ${{ github.workspace }}/.github/maven-settings.xml
@@ -82,7 +51,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$(dirname "${MAVEN_SETTINGS}")"
-          cat << 'EOF' > "${MAVEN_SETTINGS}"
+          cat << 'SETTINGS_EOF' > "${MAVEN_SETTINGS}"
           <settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
                     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
                     xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0
@@ -95,7 +64,7 @@ jobs:
               </server>
             </servers>
           </settings>
-          EOF
+          SETTINGS_EOF
 
       - name: Run Maven clean verify
         env:
@@ -106,7 +75,6 @@ jobs:
         shell: bash
         run: mvn -B -s "${MAVEN_SETTINGS}" clean verify
 
-      # --- 4. Artifact Publication ---
       - name: Deploy com.festivaltap:jdk and com.festivaltap:aws to GitHub Packages on main push
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
