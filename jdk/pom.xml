@@ -20,8 +20,7 @@
     <dependencies>
         <dependency>
             <groupId>com.festivaltap</groupId>
-            <artifactId>ports</artifactId>
-            <version>1.0.0</version>
+            <artifactId>core-ports</artifactId>
         </dependency>
         <dependency>
             <groupId>com.sugarcoatlabs</groupId>

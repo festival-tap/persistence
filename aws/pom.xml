@@ -20,7 +20,7 @@
     <dependencies>
         <dependency>
             <groupId>com.festivaltap</groupId>
-            <artifactId>ports</artifactId>
+            <artifactId>core-ports</artifactId>
         </dependency>
         <dependency>
             <groupId>com.festivaltap</groupId>

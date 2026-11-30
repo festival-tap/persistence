@@ -29,7 +29,7 @@
     <repositories>
         <repository>
             <id>github</id>
-            <url>https://maven.pkg.github.com/festivaltap/ports</url>
+            <url>https://maven.pkg.github.com/festival-tap/core</url>
         </repository>
         <repository>
             <id>github-sugarcoat-labs-core</id>
@@ -41,7 +41,7 @@
         <dependencies>
             <dependency>
                 <groupId>com.festivaltap</groupId>
-                <artifactId>ports</artifactId>
+                <artifactId>core-ports</artifactId>
                 <version>${festivaltap.ports.version}</version>
             </dependency>
             <dependency>
