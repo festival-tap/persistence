@@ -35,6 +35,10 @@
             <id>github-sugarcoat-labs-core</id>
             <url>https://maven.pkg.github.com/sugarcoat-labs/persistence-engines</url>
         </repository>
+        <repository>
+            <id>github-sugarcoat-labs-dynamodb</id>
+            <url>https://maven.pkg.github.com/sugarcoat-labs/persistence-engines-dynamodb</url>
+        </repository>
     </repositories>
 
     <dependencyManagement>
