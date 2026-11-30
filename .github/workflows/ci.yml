@@ -23,10 +23,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up JDK 24
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           java-version: "24"
           distribution: "temurin"
@@ -93,10 +93,10 @@ jobs:
         shell: bash
         run: mvn -B -s "${MAVEN_SETTINGS}" -pl jdk,aws javadoc:jar -DskipTests
 
-      - name: Deploy com.festivaltap:jdk and com.festivaltap:aws to GitHub Packages on main push
+      - name: Deploy persistence-jdk and persistence-aws to GitHub Packages on main push
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
-        run: mvn -B -s "${MAVEN_SETTINGS}" -pl jdk,aws -am deploy -DskipTests
+        run: mvn -B -s "${MAVEN_SETTINGS}" -pl jdk,aws deploy -DskipTests

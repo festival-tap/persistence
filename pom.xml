@@ -24,6 +24,7 @@
         <junit.jupiter.version>5.11.4</junit.jupiter.version>
         <festivaltap.ports.version>1.0.0</festivaltap.ports.version>
         <sugarcoat.persistence.version>1.0.0</sugarcoat.persistence.version>
+        <maven.deploy.skip>true</maven.deploy.skip>
     </properties>
 
     <repositories>
@@ -63,12 +64,12 @@
             </dependency>
             <dependency>
                 <groupId>com.festivaltap</groupId>
-                <artifactId>jdk</artifactId>
+                <artifactId>persistence-jdk</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.festivaltap</groupId>
-                <artifactId>aws</artifactId>
+                <artifactId>persistence-aws</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

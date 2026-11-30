@@ -11,11 +11,15 @@
         <version>1.0.0</version>
     </parent>
 
-    <artifactId>aws</artifactId>
+    <artifactId>persistence-aws</artifactId>
     <packaging>jar</packaging>
 
     <name>Festival Tap - Persistence AWS</name>
     <description>DynamoDB persistence engine and codecs using PersistenceEngine and Persistence.</description>
+
+    <properties>
+        <maven.deploy.skip>false</maven.deploy.skip>
+    </properties>
 
     <dependencies>
         <dependency>
@@ -24,11 +28,11 @@
         </dependency>
         <dependency>
             <groupId>com.festivaltap</groupId>
-            <artifactId>jdk</artifactId>
+            <artifactId>persistence-jdk</artifactId>
         </dependency>
         <dependency>
             <groupId>com.festivaltap</groupId>
-            <artifactId>jdk</artifactId>
+            <artifactId>persistence-jdk</artifactId>
             <version>${project.version}</version>
             <type>test-jar</type>
             <scope>test</scope>

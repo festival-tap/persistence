@@ -11,11 +11,15 @@
         <version>1.0.0</version>
     </parent>
 
-    <artifactId>jdk</artifactId>
+    <artifactId>persistence-jdk</artifactId>
     <packaging>jar</packaging>
 
     <name>Festival Tap - Persistence JDK</name>
     <description>Outbound port connectors and pure-JDK persistence engine without AWS SDK dependencies.</description>
+
+    <properties>
+        <maven.deploy.skip>false</maven.deploy.skip>
+    </properties>
 
     <dependencies>
         <dependency>
