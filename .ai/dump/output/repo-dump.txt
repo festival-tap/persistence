@@ -1,6 +1,6 @@
 ================================================================================
 REPOSITORY DUMP: persistence
-GENERATED AT   : 2026-11-30T05:49:37Z
+GENERATED AT   : 2026-11-30T06:54:31Z
 ================================================================================
 
 --------------------------------------------------------------------------------
@@ -73,6 +73,23 @@ fi
 --------------------------------------------------------------------------------
 FILE: .github/workflows/ci.yml
 --------------------------------------------------------------------------------
+# Specification:
+# - Workflow name: CI
+# - Triggers: push and pull_request on branch 'main'
+# - Job: verify-and-publish ("Verify Multi-Module Build & Publish on Main") on ubuntu-latest
+# - Permissions: contents: read, packages: write
+# - Steps:
+#   1. Checkout repository (actions/checkout@v4)
+#   2. Set up JDK 24 (Temurin, Maven cache via actions/setup-java@v4)
+#   3. Verify multi-module layout (pom.xml, jdk/pom.xml, aws/pom.xml, jdk/src/{main,test}/java,
+#      aws/src/{main,test}/java; fail if legacy jdk/src/java or aws/src/java exist)
+#   4. Configure Maven settings for GitHub Packages (.github/maven-settings.xml with 'github' server
+#      using GITHUB_ACTOR and GITHUB_TOKEN)
+#   5. Run Maven clean verify with local repo .m2/repository
+#   6. Verify Javadoc generation for jdk and aws modules (javadoc:jar -DskipTests)
+#   7. Deploy com.festivaltap:jdk and com.festivaltap:aws to GitHub Packages on push to refs/heads/main
+#      (-pl jdk,aws -am deploy -DskipTests)
+
 name: CI
 
 on:
@@ -150,6 +167,15 @@ jobs:
         shell: bash
         run: mvn -B -s "${MAVEN_SETTINGS}" clean verify
 
+      - name: Verify Javadoc generation for jdk and aws modules
+        env:
+          MAVEN_OPTS: -Dmaven.repo.local=${{ github.workspace }}/.m2/repository
+          MAVEN_SETTINGS: ${{ github.workspace }}/.github/maven-settings.xml
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: mvn -B -s "${MAVEN_SETTINGS}" -pl jdk,aws javadoc:jar -DskipTests
+
       - name: Deploy com.festivaltap:jdk and com.festivaltap:aws to GitHub Packages on main push
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
@@ -159,7 +185,6 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: mvn -B -s "${MAVEN_SETTINGS}" -pl jdk,aws -am deploy -DskipTests
-
 
 --------------------------------------------------------------------------------
 FILE: .gitignore
@@ -588,7 +613,7 @@ FILE: aws/pom.xml
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
-                    <argLine>--patch-module com.festivaltap.persistence.jdk=${project.basedir}/../jdk/target/test-classes --add-reads com.festivaltap.persistence.aws=com.festivaltap.persistence.jdk --add-exports com.festivaltap.persistence.jdk/com.festivaltap.persistence=com.festivaltap.persistence.aws</argLine>
+                    <argLine>--patch-module com.festivaltap.persistence.jdk=${project.basedir}/../jdk/target/test-classes --add-reads com.festivaltap.persistence.aws=com.festivaltap.persistence.jdk --add-exports com.festivaltap.persistence.jdk/com.festivaltap.persistence=com.festivaltap.persistence.aws --add-opens com.festivaltap.persistence.jdk/com.festivaltap.persistence=com.festivaltap.persistence.aws</argLine>
                 </configuration>
             </plugin>
         </plugins>
@@ -612,6 +637,24 @@ import java.util.Objects;
 import java.util.UUID;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 
+/**
+ * AWS DynamoDB {@link PersistenceEngine} implementation that wires generic
+ * {@code sugarcoat-labs} DynamoDB state store and event stream engines to
+ * {@code festival-tap} boundary DTOs ({@link TapDto} and {@link TapEventDto})[cite: 1, 2, 8].
+ *
+ * <p>This class acts as a thin wiring adapter over {@link DynamoDb} and does not
+ * re-test underlying DynamoDB engine behavior already verified by {@code sugarcoat-labs}[cite: 2, 8].
+ *
+ * <h2>Methods</h2>
+ * <ol>
+ *   <li>{@link #tables(DynamoDbClient, String, String, DynamoDbTapCodec, DynamoDbTapEventCodec)}
+ *       &mdash; creates a backend wired to the specified DynamoDB tables and codecs[cite: 1, 8].</li>
+ *   <li>{@link #tapStateStore()} &mdash; returns the {@link StateStoreEngine} used for tap
+ *       configuration state[cite: 1, 8].</li>
+ *   <li>{@link #tapEventStream()} &mdash; returns the {@link EventStreamEngine} used for tap
+ *       event streams[cite: 1, 8].</li>
+ * </ol>
+ */
 public final class AwsPersistenceBackend implements PersistenceEngine {
 
     private final StateStoreEngine<String, TapDto> stateStore;
@@ -625,6 +668,18 @@ public final class AwsPersistenceBackend implements PersistenceEngine {
         this.eventStream = Objects.requireNonNull(eventStream, "eventStream must not be null");
     }
 
+    /**
+     * Builds an {@link AwsPersistenceBackend} configured against the given DynamoDB tables
+     * and record codecs[cite: 1, 8].
+     *
+     * @param dynamoDbClient AWS SDK v2 DynamoDB client used to access the tables; must not be null[cite: 1, 8]
+     * @param tapTableName name of the DynamoDB table storing {@link TapDto} state; must not be null[cite: 1, 8]
+     * @param eventTableName name of the DynamoDB table storing {@link TapEventDto} events; must not be null[cite: 1, 8]
+     * @param tapCodec codec encoding and decoding {@link TapDto} values; must not be null[cite: 1, 8]
+     * @param tapEventCodec codec encoding and decoding {@link TapEventDto} values; must not be null[cite: 1, 8]
+     * @return a configured {@link AwsPersistenceBackend} instance[cite: 1, 8]
+     * @throws NullPointerException if any argument is {@code null}[cite: 1, 8]
+     */
     public static AwsPersistenceBackend tables(
             DynamoDbClient dynamoDbClient,
             String tapTableName,
@@ -649,17 +704,27 @@ public final class AwsPersistenceBackend implements PersistenceEngine {
         return new AwsPersistenceBackend(store, stream);
     }
 
+    /**
+     * Returns the DynamoDB-backed state store engine for {@link TapDto} entries keyed by tap ID[cite: 1, 8].
+     *
+     * @return the configured {@link StateStoreEngine} instance[cite: 1, 8]
+     */
     @Override
     public StateStoreEngine<String, TapDto> tapStateStore() {
         return stateStore;
     }
 
+    /**
+     * Returns the DynamoDB-backed event stream engine for {@link TapEventDto} entries partitioned
+     * by tap ID and keyed by event {@link UUID}[cite: 1, 8].
+     *
+     * @return the configured {@link EventStreamEngine} instance[cite: 1, 8]
+     */
     @Override
     public EventStreamEngine<String, UUID, TapEventDto> tapEventStream() {
         return eventStream;
     }
 }
-
 
 --------------------------------------------------------------------------------
 FILE: aws/src/main/java/com/festivaltap/persistence/aws/DynamoDbTapCodec.java
@@ -670,14 +735,39 @@ import com.festival.tap.core.ports.dto.TapDto;
 import com.sugarcoatlabs.persistence.dynamodb.DynamoDbCodec;
 import java.util.Objects;
 
+/**
+ * Zero-framework {@link DynamoDbCodec} converting {@link TapDto} instances to and from
+ * pipe-delimited strings ({@code id|flowVolume}) for DynamoDB storage[cite: 1].
+ *
+ * <h2>Methods</h2>
+ * <ol>
+ *   <li>{@link #encode(TapDto)} &mdash; serializes a {@link TapDto} into a delimited string[cite: 1].</li>
+ *   <li>{@link #decode(String)} &mdash; parses a delimited string back into a {@link TapDto}[cite: 1].</li>
+ * </ol>
+ */
 public final class DynamoDbTapCodec implements DynamoDbCodec<TapDto> {
 
+    /**
+     * Encodes a {@link TapDto} as {@code <id>|<flowVolume>}[cite: 1].
+     *
+     * @param item tap DTO to encode; must not be null[cite: 1]
+     * @return pipe-delimited string representation of the tap[cite: 1]
+     * @throws NullPointerException if {@code item} is {@code null}[cite: 1]
+     */
     @Override
     public String encode(TapDto item) {
         Objects.requireNonNull(item, "item must not be null");
         return item.id() + "|" + Double.toString(item.flowVolume());
     }
 
+    /**
+     * Decodes a pipe-delimited string ({@code <id>|<flowVolume>}) into a {@link TapDto}[cite: 1].
+     *
+     * @param raw encoded string to decode; must not be null[cite: 1]
+     * @return decoded {@link TapDto} instance[cite: 1]
+     * @throws NullPointerException if {@code raw} is {@code null}[cite: 1]
+     * @throws IllegalArgumentException if the delimiter is missing or the flow volume is not a valid {@code double}[cite: 1]
+     */
     @Override
     public TapDto decode(String raw) {
         Objects.requireNonNull(raw, "raw must not be null");
@@ -691,7 +781,6 @@ public final class DynamoDbTapCodec implements DynamoDbCodec<TapDto> {
     }
 }
 
-
 --------------------------------------------------------------------------------
 FILE: aws/src/main/java/com/festivaltap/persistence/aws/DynamoDbTapEventCodec.java
 --------------------------------------------------------------------------------
@@ -703,8 +792,27 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
+/**
+ * Zero-framework {@link DynamoDbCodec} converting {@link TapEventDto} instances to and from
+ * pipe-delimited strings ({@code sequenceNumber|eventId|tapId|status|occurredAt}) for
+ * DynamoDB storage.
+ *
+ * <h2>Methods</h2>
+ * <ol>
+ *   <li>{@link #encode(TapEventDto)} &mdash; serializes a {@link TapEventDto} into a delimited string.</li>
+ *   <li>{@link #decode(String)} &mdash; parses a delimited string back into a {@link TapEventDto}.</li>
+ * </ol>[cite: 1]
+ */
 public final class DynamoDbTapEventCodec implements DynamoDbCodec<TapEventDto> {
 
+    /**
+     * Encodes a {@link TapEventDto} as
+     * {@code <sequenceNumber>|<eventId>|<tapId>|<status>|<occurredAt>}.
+     *
+     * @param item tap event DTO to encode; must not be null
+     * @return pipe-delimited string representation of the tap event
+     * @throws NullPointerException if {@code item} is {@code null}[cite: 1]
+     */
     @Override
     public String encode(TapEventDto item) {
         Objects.requireNonNull(item, "item must not be null");
@@ -715,6 +823,17 @@ public final class DynamoDbTapEventCodec implements DynamoDbCodec<TapEventDto> {
                 + "|" + item.occurredAt();
     }
 
+    /**
+     * Decodes a pipe-delimited string
+     * ({@code <sequenceNumber>|<eventId>|<tapId>|<status>|<occurredAt>}) into a
+     * {@link TapEventDto}.
+     *
+     * @param raw encoded string to decode; must not be null
+     * @return decoded {@link TapEventDto} instance
+     * @throws NullPointerException if {@code raw} is {@code null}
+     * @throws IllegalArgumentException if the string does not contain five pipe-delimited parts
+     *         or any field fails parsing ({@code long}, {@link UUID}, or {@link Instant})[cite: 1]
+     */
     @Override
     public TapEventDto decode(String raw) {
         Objects.requireNonNull(raw, "raw must not be null");
@@ -732,20 +851,59 @@ public final class DynamoDbTapEventCodec implements DynamoDbCodec<TapEventDto> {
     }
 }
 
-
 --------------------------------------------------------------------------------
 FILE: aws/src/main/java/module-info.java
 --------------------------------------------------------------------------------
+import com.festivaltap.persistence.aws.AwsPersistenceBackend;
+import com.festivaltap.persistence.aws.DynamoDbTapCodec;
+import com.festivaltap.persistence.aws.DynamoDbTapEventCodec;
+
+/**
+ * JPMS module descriptor for the AWS DynamoDB persistence adapter module
+ * ({@code com.festivaltap:aws}), wiring {@code sugarcoat-labs} DynamoDB engines to
+ * {@code festival-tap} boundary ports without re-testing DynamoDB engine behavior already
+ * verified in {@code sugarcoat-labs}[cite: 2].
+ *
+ * <h2>Module Dependencies ({@code requires})</h2>
+ * <ul>
+ *   <li>{@code requires transitive com.festivaltap.core.ports} &mdash; exposes boundary DTOs and
+ *       ports to callers of this module[cite: 2].</li>
+ *   <li>{@code requires transitive com.festivaltap.persistence.jdk} &mdash; re-exports the core
+ *       {@code Persistence} entry point and {@code PersistenceEngine} SPI from the JDK
+ *       module[cite: 2].</li>
+ *   <li>{@code requires com.sugarcoatlabs.persistence} &mdash; provides direct access to
+ *       {@code StateStoreEngine} and {@code EventStreamEngine} types used in
+ *       {@link AwsPersistenceBackend} rather than relying solely on transitive visibility from
+ *       the JDK module.</li>
+ *   <li>{@code requires com.sugarcoatlabs.persistence.dynamodb} &mdash; provides direct access to
+ *       {@code DynamoDb} and {@code DynamoDbCodec} used to wire DynamoDB tables and implement
+ *       record codecs.</li>
+ *   <li>{@code requires software.amazon.awssdk.services.dynamodb} &mdash; provides the AWS SDK v2
+ *       {@code DynamoDbClient} type passed into {@link AwsPersistenceBackend#tables}.</li>
+ * </ul>
+ *
+ * <h2>Exported Types ({@code com.festivaltap.persistence.aws})</h2>
+ * <ul>
+ *   <li>{@link AwsPersistenceBackend} &mdash; exported as the public DynamoDB
+ *       {@code PersistenceEngine} realization and {@code tables(...)} factory for wiring
+ *       callers.</li>
+ *   <li>{@link DynamoDbTapCodec} &mdash; exported because it is part of the public
+ *       {@link AwsPersistenceBackend#tables} factory signature for encoding and decoding
+ *       {@code TapDto} values.</li>
+ *   <li>{@link DynamoDbTapEventCodec} &mdash; exported because it is part of the public
+ *       {@link AwsPersistenceBackend#tables} factory signature for encoding and decoding
+ *       {@code TapEventDto} values.</li>
+ * </ul>
+ */
 module com.festivaltap.persistence.aws {
-    requires com.festivaltap.core.ports;
-    requires com.festivaltap.persistence.jdk;
+    requires transitive com.festivaltap.core.ports;
+    requires transitive com.festivaltap.persistence.jdk;
     requires com.sugarcoatlabs.persistence;
     requires com.sugarcoatlabs.persistence.dynamodb;
     requires software.amazon.awssdk.services.dynamodb;
 
     exports com.festivaltap.persistence.aws;
 }
-
 
 --------------------------------------------------------------------------------
 FILE: aws/src/test/java/com/festivaltap/persistence/aws/PersistenceUsingAwsTest.java
@@ -768,26 +926,29 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
- * AWS backend test suite extending {@link AbstractPersistenceContractTest} to run shared
- * {@link Persistence#using(PersistenceEngine)} wiring checks alongside DynamoDB codec and
- * adapter contract tests.
+ * AWS test suite extending {@link AbstractPersistenceContractTest} to verify
+ * {@link Persistence#using(PersistenceEngine)} wiring, JPMS module accessibility, and
+ * {@link DynamoDbTapCodec} / {@link DynamoDbTapEventCodec} round-trips without
+ * re-testing DynamoDB engine behavior already verified in {@code sugarcoat-labs}.
  *
- * <h2>Engine &amp; tests</h2>
- * <ul>
- *   <li>{@link #createEngine()} &mdash; builds a {@link PersistenceEngine} instance for contract
- *       execution.</li>
- *   <li>{@link #tapCodecRoundTripsString()} &mdash; verifies lossless encoding and decoding of
+ * <h2>Methods</h2>
+ * <ol>
+ *   <li>{@link #createEngine()} &mdash; provides a {@link PersistenceEngine} instance for
+ *       running inherited adapter wiring and contract checks.</li>
+ *   <li>{@link #tapCodecRoundTripsString()} &mdash; verifies encoding and decoding of
  *       {@link TapDto} via {@link DynamoDbTapCodec}.</li>
- *   <li>{@link #tapEventCodecRoundTripsString()} &mdash; verifies lossless encoding and decoding of
+ *   <li>{@link #tapEventCodecRoundTripsString()} &mdash; verifies encoding and decoding of
  *       {@link TapEventDto} via {@link DynamoDbTapEventCodec}.</li>
- *   <li>{@link #persistenceUsingContractMatchesAdaptersType()} &mdash; verifies availability of
- *       {@link Persistence.Adapters} on the module classpath.</li>
- * </ul>
+ *   <li>{@link #persistenceUsingContractMatchesAdaptersType()} &mdash; verifies that
+ *       {@link Persistence.Adapters} is accessible in the AWS test module.</li>
+ * </ol>
  */
 class PersistenceUsingAwsTest extends AbstractPersistenceContractTest {
 
     /**
-     * Creates a {@link PersistenceEngine} instance for running inherited contract tests.
+     * Supplies an in-memory {@link PersistenceEngine} backed by {@link Jdk#inMemory()} to
+     * exercise shared adapter wiring without re-testing DynamoDB engine behavior verified in
+     * {@code sugarcoat-labs}.
      *
      * @return a configured {@link PersistenceEngine} instance
      */
@@ -849,6 +1010,17 @@ class PersistenceUsingAwsTest extends AbstractPersistenceContractTest {
         assertNotNull(Persistence.Adapters.class);
     }
 }
+
+--------------------------------------------------------------------------------
+FILE: aws/target/classes/META-INF/jpms.args
+--------------------------------------------------------------------------------
+--patch-module
+com.festivaltap.persistence.jdk=/Users/alba/mydev/festival-tap/persistence/aws/../jdk/target/test-classes
+--add-reads
+com.festivaltap.persistence.aws=com.festivaltap.persistence.jdk
+--add-exports
+com.festivaltap.persistence.jdk/com.festivaltap.persistence=com.festivaltap.persistence.aws
+
 
 --------------------------------------------------------------------------------
 FILE: aws/target/maven-archiver/pom.properties
@@ -958,40 +1130,41 @@ SLF4J: See http://www.slf4j.org/codes.html#StaticLoggerBinder for further detail
 FILE: aws/target/surefire-reports/TEST-com.festivaltap.persistence.aws.PersistenceUsingAwsTest.xml
 --------------------------------------------------------------------------------
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://maven.apache.org/surefire/maven-surefire-plugin/xsd/surefire-test-report.xsd" version="3.0.2" name="com.festivaltap.persistence.aws.PersistenceUsingAwsTest" time="0.087" tests="5" errors="0" skipped="0" failures="0">
+<testsuite xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://maven.apache.org/surefire/maven-surefire-plugin/xsd/surefire-test-report.xsd" version="3.0.2" name="com.festivaltap.persistence.aws.PersistenceUsingAwsTest" time="0.135" tests="5" errors="0" skipped="0" failures="0">
   <properties>
     <property name="java.specification.version" value="25"/>
     <property name="sun.jnu.encoding" value="UTF-8"/>
-    <property name="java.class.path" value="/Users/alba/mydev/festival-tap/persistence/aws/target/test-classes:/Users/alba/mydev/festival-tap/persistence/aws/target/classes:/Users/alba/.m2/repository/com/festivaltap/ports/1.0.0/ports-1.0.0.jar:/Users/alba/mydev/festival-tap/persistence/jdk/target/classes:/Users/alba/mydev/festival-tap/persistence/jdk/target/test-classes:/Users/alba/.m2/repository/com/sugarcoatlabs/persistence-engines-core/1.0.0/persistence-engines-core-1.0.0.jar:/Users/alba/.m2/repository/com/sugarcoatlabs/persistence-engines-dynamodb/1.0.0/persistence-engines-dynamodb-1.0.0.jar:/Users/alba/.m2/repository/software/amazon/awssdk/dynamodb/2.29.40/dynamodb-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/aws-json-protocol/2.29.40/aws-json-protocol-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/third-party-jackson-core/2.29.40/third-party-jackson-core-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/protocol-core/2.29.40/protocol-core-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/profiles/2.29.40/profiles-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/retries-spi/2.29.40/retries-spi-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/http-auth-aws/2.29.40/http-auth-aws-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/checksums-spi/2.29.40/checksums-spi-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/checksums/2.29.40/checksums-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/sdk-core/2.29.40/sdk-core-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/retries/2.29.40/retries-2.29.40.jar:/Users/alba/.m2/repository/org/slf4j/slf4j-api/1.7.36/slf4j-api-1.7.36.jar:/Users/alba/.m2/repository/org/reactivestreams/reactive-streams/1.0.4/reactive-streams-1.0.4.jar:/Users/alba/.m2/repository/software/amazon/awssdk/auth/2.29.40/auth-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/http-auth-aws-eventstream/2.29.40/http-auth-aws-eventstream-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/eventstream/eventstream/1.0.1/eventstream-1.0.1.jar:/Users/alba/.m2/repository/software/amazon/awssdk/http-auth-spi/2.29.40/http-auth-spi-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/http-auth/2.29.40/http-auth-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/identity-spi/2.29.40/identity-spi-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/http-client-spi/2.29.40/http-client-spi-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/regions/2.29.40/regions-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/annotations/2.29.40/annotations-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/utils/2.29.40/utils-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/aws-core/2.29.40/aws-core-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/metrics-spi/2.29.40/metrics-spi-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/json-utils/2.29.40/json-utils-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/endpoints-spi/2.29.40/endpoints-spi-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/apache-client/2.29.40/apache-client-2.29.40.jar:/Users/alba/.m2/repository/org/apache/httpcomponents/httpclient/4.5.13/httpclient-4.5.13.jar:/Users/alba/.m2/repository/commons-logging/commons-logging/1.2/commons-logging-1.2.jar:/Users/alba/.m2/repository/org/apache/httpcomponents/httpcore/4.4.16/httpcore-4.4.16.jar:/Users/alba/.m2/repository/commons-codec/commons-codec/1.17.1/commons-codec-1.17.1.jar:/Users/alba/.m2/repository/software/amazon/awssdk/netty-nio-client/2.29.40/netty-nio-client-2.29.40.jar:/Users/alba/.m2/repository/io/netty/netty-codec-http/4.1.115.Final/netty-codec-http-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-codec-http2/4.1.115.Final/netty-codec-http2-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-codec/4.1.115.Final/netty-codec-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-transport/4.1.115.Final/netty-transport-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-common/4.1.115.Final/netty-common-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-buffer/4.1.115.Final/netty-buffer-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-handler/4.1.115.Final/netty-handler-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-transport-native-unix-common/4.1.115.Final/netty-transport-native-unix-common-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-transport-classes-epoll/4.1.115.Final/netty-transport-classes-epoll-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-resolver/4.1.115.Final/netty-resolver-4.1.115.Final.jar:/Users/alba/.m2/repository/org/junit/jupiter/junit-jupiter/5.11.4/junit-jupiter-5.11.4.jar:/Users/alba/.m2/repository/org/junit/jupiter/junit-jupiter-api/5.11.4/junit-jupiter-api-5.11.4.jar:/Users/alba/.m2/repository/org/opentest4j/opentest4j/1.3.0/opentest4j-1.3.0.jar:/Users/alba/.m2/repository/org/junit/platform/junit-platform-commons/1.11.4/junit-platform-commons-1.11.4.jar:/Users/alba/.m2/repository/org/apiguardian/apiguardian-api/1.1.2/apiguardian-api-1.1.2.jar:/Users/alba/.m2/repository/org/junit/jupiter/junit-jupiter-params/5.11.4/junit-jupiter-params-5.11.4.jar:/Users/alba/.m2/repository/org/junit/jupiter/junit-jupiter-engine/5.11.4/junit-jupiter-engine-5.11.4.jar:/Users/alba/.m2/repository/org/junit/platform/junit-platform-engine/1.11.4/junit-platform-engine-1.11.4.jar:"/>
-    <property name="java.vm.vendor" value="Homebrew"/>
+    <property name="java.class.path" value="/Users/alba/mydev/festival-tap/persistence/aws/target/test-classes:/Users/alba/mydev/festival-tap/persistence/aws/target/classes:/Users/alba/.m2/repository/com/festivaltap/ports/1.0.0/ports-1.0.0.jar:/Users/alba/mydev/festival-tap/persistence/jdk/target/jdk-1.0.0.jar:/Users/alba/mydev/festival-tap/persistence/jdk/target/jdk-1.0.0-tests.jar:/Users/alba/.m2/repository/com/sugarcoatlabs/persistence-engines-core/1.0.0/persistence-engines-core-1.0.0.jar:/Users/alba/.m2/repository/com/sugarcoatlabs/persistence-engines-dynamodb/1.0.0/persistence-engines-dynamodb-1.0.0.jar:/Users/alba/.m2/repository/software/amazon/awssdk/dynamodb/2.29.40/dynamodb-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/aws-json-protocol/2.29.40/aws-json-protocol-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/third-party-jackson-core/2.29.40/third-party-jackson-core-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/protocol-core/2.29.40/protocol-core-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/profiles/2.29.40/profiles-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/retries-spi/2.29.40/retries-spi-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/http-auth-aws/2.29.40/http-auth-aws-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/checksums-spi/2.29.40/checksums-spi-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/checksums/2.29.40/checksums-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/sdk-core/2.29.40/sdk-core-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/retries/2.29.40/retries-2.29.40.jar:/Users/alba/.m2/repository/org/slf4j/slf4j-api/1.7.36/slf4j-api-1.7.36.jar:/Users/alba/.m2/repository/org/reactivestreams/reactive-streams/1.0.4/reactive-streams-1.0.4.jar:/Users/alba/.m2/repository/software/amazon/awssdk/auth/2.29.40/auth-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/http-auth-aws-eventstream/2.29.40/http-auth-aws-eventstream-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/eventstream/eventstream/1.0.1/eventstream-1.0.1.jar:/Users/alba/.m2/repository/software/amazon/awssdk/http-auth-spi/2.29.40/http-auth-spi-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/http-auth/2.29.40/http-auth-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/identity-spi/2.29.40/identity-spi-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/http-client-spi/2.29.40/http-client-spi-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/regions/2.29.40/regions-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/annotations/2.29.40/annotations-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/utils/2.29.40/utils-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/aws-core/2.29.40/aws-core-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/metrics-spi/2.29.40/metrics-spi-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/json-utils/2.29.40/json-utils-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/endpoints-spi/2.29.40/endpoints-spi-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/apache-client/2.29.40/apache-client-2.29.40.jar:/Users/alba/.m2/repository/org/apache/httpcomponents/httpclient/4.5.13/httpclient-4.5.13.jar:/Users/alba/.m2/repository/commons-logging/commons-logging/1.2/commons-logging-1.2.jar:/Users/alba/.m2/repository/org/apache/httpcomponents/httpcore/4.4.16/httpcore-4.4.16.jar:/Users/alba/.m2/repository/commons-codec/commons-codec/1.17.1/commons-codec-1.17.1.jar:/Users/alba/.m2/repository/software/amazon/awssdk/netty-nio-client/2.29.40/netty-nio-client-2.29.40.jar:/Users/alba/.m2/repository/io/netty/netty-codec-http/4.1.115.Final/netty-codec-http-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-codec-http2/4.1.115.Final/netty-codec-http2-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-codec/4.1.115.Final/netty-codec-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-transport/4.1.115.Final/netty-transport-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-common/4.1.115.Final/netty-common-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-buffer/4.1.115.Final/netty-buffer-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-handler/4.1.115.Final/netty-handler-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-transport-native-unix-common/4.1.115.Final/netty-transport-native-unix-common-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-transport-classes-epoll/4.1.115.Final/netty-transport-classes-epoll-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-resolver/4.1.115.Final/netty-resolver-4.1.115.Final.jar:/Users/alba/.m2/repository/org/junit/jupiter/junit-jupiter/5.11.4/junit-jupiter-5.11.4.jar:/Users/alba/.m2/repository/org/junit/jupiter/junit-jupiter-api/5.11.4/junit-jupiter-api-5.11.4.jar:/Users/alba/.m2/repository/org/opentest4j/opentest4j/1.3.0/opentest4j-1.3.0.jar:/Users/alba/.m2/repository/org/junit/platform/junit-platform-commons/1.11.4/junit-platform-commons-1.11.4.jar:/Users/alba/.m2/repository/org/apiguardian/apiguardian-api/1.1.2/apiguardian-api-1.1.2.jar:/Users/alba/.m2/repository/org/junit/jupiter/junit-jupiter-params/5.11.4/junit-jupiter-params-5.11.4.jar:/Users/alba/.m2/repository/org/junit/jupiter/junit-jupiter-engine/5.11.4/junit-jupiter-engine-5.11.4.jar:/Users/alba/.m2/repository/org/junit/platform/junit-platform-engine/1.11.4/junit-platform-engine-1.11.4.jar:"/>
+    <property name="java.vm.vendor" value="Oracle Corporation"/>
     <property name="sun.arch.data.model" value="64"/>
-    <property name="java.vendor.url" value="https://github.com/Homebrew/homebrew-core/issues"/>
+    <property name="java.vendor.url" value="https://java.oracle.com/"/>
     <property name="os.name" value="Mac OS X"/>
     <property name="java.vm.specification.version" value="25"/>
-    <property name="sun.java.launcher" value="SUN_STANDARD"/>
     <property name="user.country" value="FR"/>
-    <property name="sun.boot.library.path" value="/opt/homebrew/Cellar/openjdk/25.0.2/libexec/openjdk.jdk/Contents/Home/lib"/>
-    <property name="sun.java.command" value="/Users/alba/mydev/festival-tap/persistence/aws/target/surefire/surefirebooter-20261130060843884_6.jar /Users/alba/mydev/festival-tap/persistence/aws/target/surefire 2026-11-30T06-08-43_139-jvmRun1 surefire-20261130060843884_4tmp surefire_1-20261130060843884_5tmp"/>
+    <property name="sun.java.launcher" value="SUN_STANDARD"/>
+    <property name="sun.boot.library.path" value="/Users/alba/Library/Java/JavaVirtualMachines/openjdk-25/Contents/Home/lib"/>
+    <property name="sun.java.command" value="/Users/alba/mydev/festival-tap/persistence/aws/target/surefire/surefirebooter-20261130073825909_6.jar /Users/alba/mydev/festival-tap/persistence/aws/target/surefire 2026-11-30T07-38-24_688-jvmRun1 surefire-20261130073825909_4tmp surefire_1-20261130073825909_5tmp"/>
     <property name="http.nonProxyHosts" value="local|*.local|169.254/16|*.169.254/16"/>
     <property name="jdk.debug" value="release"/>
-    <property name="surefire.test.class.path" value="/Users/alba/mydev/festival-tap/persistence/aws/target/test-classes:/Users/alba/mydev/festival-tap/persistence/aws/target/classes:/Users/alba/.m2/repository/com/festivaltap/ports/1.0.0/ports-1.0.0.jar:/Users/alba/mydev/festival-tap/persistence/jdk/target/classes:/Users/alba/mydev/festival-tap/persistence/jdk/target/test-classes:/Users/alba/.m2/repository/com/sugarcoatlabs/persistence-engines-core/1.0.0/persistence-engines-core-1.0.0.jar:/Users/alba/.m2/repository/com/sugarcoatlabs/persistence-engines-dynamodb/1.0.0/persistence-engines-dynamodb-1.0.0.jar:/Users/alba/.m2/repository/software/amazon/awssdk/dynamodb/2.29.40/dynamodb-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/aws-json-protocol/2.29.40/aws-json-protocol-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/third-party-jackson-core/2.29.40/third-party-jackson-core-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/protocol-core/2.29.40/protocol-core-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/profiles/2.29.40/profiles-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/retries-spi/2.29.40/retries-spi-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/http-auth-aws/2.29.40/http-auth-aws-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/checksums-spi/2.29.40/checksums-spi-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/checksums/2.29.40/checksums-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/sdk-core/2.29.40/sdk-core-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/retries/2.29.40/retries-2.29.40.jar:/Users/alba/.m2/repository/org/slf4j/slf4j-api/1.7.36/slf4j-api-1.7.36.jar:/Users/alba/.m2/repository/org/reactivestreams/reactive-streams/1.0.4/reactive-streams-1.0.4.jar:/Users/alba/.m2/repository/software/amazon/awssdk/auth/2.29.40/auth-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/http-auth-aws-eventstream/2.29.40/http-auth-aws-eventstream-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/eventstream/eventstream/1.0.1/eventstream-1.0.1.jar:/Users/alba/.m2/repository/software/amazon/awssdk/http-auth-spi/2.29.40/http-auth-spi-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/http-auth/2.29.40/http-auth-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/identity-spi/2.29.40/identity-spi-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/http-client-spi/2.29.40/http-client-spi-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/regions/2.29.40/regions-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/annotations/2.29.40/annotations-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/utils/2.29.40/utils-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/aws-core/2.29.40/aws-core-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/metrics-spi/2.29.40/metrics-spi-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/json-utils/2.29.40/json-utils-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/endpoints-spi/2.29.40/endpoints-spi-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/apache-client/2.29.40/apache-client-2.29.40.jar:/Users/alba/.m2/repository/org/apache/httpcomponents/httpclient/4.5.13/httpclient-4.5.13.jar:/Users/alba/.m2/repository/commons-logging/commons-logging/1.2/commons-logging-1.2.jar:/Users/alba/.m2/repository/org/apache/httpcomponents/httpcore/4.4.16/httpcore-4.4.16.jar:/Users/alba/.m2/repository/commons-codec/commons-codec/1.17.1/commons-codec-1.17.1.jar:/Users/alba/.m2/repository/software/amazon/awssdk/netty-nio-client/2.29.40/netty-nio-client-2.29.40.jar:/Users/alba/.m2/repository/io/netty/netty-codec-http/4.1.115.Final/netty-codec-http-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-codec-http2/4.1.115.Final/netty-codec-http2-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-codec/4.1.115.Final/netty-codec-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-transport/4.1.115.Final/netty-transport-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-common/4.1.115.Final/netty-common-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-buffer/4.1.115.Final/netty-buffer-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-handler/4.1.115.Final/netty-handler-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-transport-native-unix-common/4.1.115.Final/netty-transport-native-unix-common-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-transport-classes-epoll/4.1.115.Final/netty-transport-classes-epoll-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-resolver/4.1.115.Final/netty-resolver-4.1.115.Final.jar:/Users/alba/.m2/repository/org/junit/jupiter/junit-jupiter/5.11.4/junit-jupiter-5.11.4.jar:/Users/alba/.m2/repository/org/junit/jupiter/junit-jupiter-api/5.11.4/junit-jupiter-api-5.11.4.jar:/Users/alba/.m2/repository/org/opentest4j/opentest4j/1.3.0/opentest4j-1.3.0.jar:/Users/alba/.m2/repository/org/junit/platform/junit-platform-commons/1.11.4/junit-platform-commons-1.11.4.jar:/Users/alba/.m2/repository/org/apiguardian/apiguardian-api/1.1.2/apiguardian-api-1.1.2.jar:/Users/alba/.m2/repository/org/junit/jupiter/junit-jupiter-params/5.11.4/junit-jupiter-params-5.11.4.jar:/Users/alba/.m2/repository/org/junit/jupiter/junit-jupiter-engine/5.11.4/junit-jupiter-engine-5.11.4.jar:/Users/alba/.m2/repository/org/junit/platform/junit-platform-engine/1.11.4/junit-platform-engine-1.11.4.jar:"/>
+    <property name="surefire.test.class.path" value="/Users/alba/mydev/festival-tap/persistence/aws/target/test-classes:/Users/alba/mydev/festival-tap/persistence/aws/target/classes:/Users/alba/.m2/repository/com/festivaltap/ports/1.0.0/ports-1.0.0.jar:/Users/alba/mydev/festival-tap/persistence/jdk/target/jdk-1.0.0.jar:/Users/alba/mydev/festival-tap/persistence/jdk/target/jdk-1.0.0-tests.jar:/Users/alba/.m2/repository/com/sugarcoatlabs/persistence-engines-core/1.0.0/persistence-engines-core-1.0.0.jar:/Users/alba/.m2/repository/com/sugarcoatlabs/persistence-engines-dynamodb/1.0.0/persistence-engines-dynamodb-1.0.0.jar:/Users/alba/.m2/repository/software/amazon/awssdk/dynamodb/2.29.40/dynamodb-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/aws-json-protocol/2.29.40/aws-json-protocol-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/third-party-jackson-core/2.29.40/third-party-jackson-core-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/protocol-core/2.29.40/protocol-core-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/profiles/2.29.40/profiles-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/retries-spi/2.29.40/retries-spi-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/http-auth-aws/2.29.40/http-auth-aws-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/checksums-spi/2.29.40/checksums-spi-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/checksums/2.29.40/checksums-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/sdk-core/2.29.40/sdk-core-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/retries/2.29.40/retries-2.29.40.jar:/Users/alba/.m2/repository/org/slf4j/slf4j-api/1.7.36/slf4j-api-1.7.36.jar:/Users/alba/.m2/repository/org/reactivestreams/reactive-streams/1.0.4/reactive-streams-1.0.4.jar:/Users/alba/.m2/repository/software/amazon/awssdk/auth/2.29.40/auth-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/http-auth-aws-eventstream/2.29.40/http-auth-aws-eventstream-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/eventstream/eventstream/1.0.1/eventstream-1.0.1.jar:/Users/alba/.m2/repository/software/amazon/awssdk/http-auth-spi/2.29.40/http-auth-spi-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/http-auth/2.29.40/http-auth-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/identity-spi/2.29.40/identity-spi-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/http-client-spi/2.29.40/http-client-spi-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/regions/2.29.40/regions-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/annotations/2.29.40/annotations-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/utils/2.29.40/utils-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/aws-core/2.29.40/aws-core-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/metrics-spi/2.29.40/metrics-spi-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/json-utils/2.29.40/json-utils-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/endpoints-spi/2.29.40/endpoints-spi-2.29.40.jar:/Users/alba/.m2/repository/software/amazon/awssdk/apache-client/2.29.40/apache-client-2.29.40.jar:/Users/alba/.m2/repository/org/apache/httpcomponents/httpclient/4.5.13/httpclient-4.5.13.jar:/Users/alba/.m2/repository/commons-logging/commons-logging/1.2/commons-logging-1.2.jar:/Users/alba/.m2/repository/org/apache/httpcomponents/httpcore/4.4.16/httpcore-4.4.16.jar:/Users/alba/.m2/repository/commons-codec/commons-codec/1.17.1/commons-codec-1.17.1.jar:/Users/alba/.m2/repository/software/amazon/awssdk/netty-nio-client/2.29.40/netty-nio-client-2.29.40.jar:/Users/alba/.m2/repository/io/netty/netty-codec-http/4.1.115.Final/netty-codec-http-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-codec-http2/4.1.115.Final/netty-codec-http2-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-codec/4.1.115.Final/netty-codec-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-transport/4.1.115.Final/netty-transport-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-common/4.1.115.Final/netty-common-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-buffer/4.1.115.Final/netty-buffer-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-handler/4.1.115.Final/netty-handler-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-transport-native-unix-common/4.1.115.Final/netty-transport-native-unix-common-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-transport-classes-epoll/4.1.115.Final/netty-transport-classes-epoll-4.1.115.Final.jar:/Users/alba/.m2/repository/io/netty/netty-resolver/4.1.115.Final/netty-resolver-4.1.115.Final.jar:/Users/alba/.m2/repository/org/junit/jupiter/junit-jupiter/5.11.4/junit-jupiter-5.11.4.jar:/Users/alba/.m2/repository/org/junit/jupiter/junit-jupiter-api/5.11.4/junit-jupiter-api-5.11.4.jar:/Users/alba/.m2/repository/org/opentest4j/opentest4j/1.3.0/opentest4j-1.3.0.jar:/Users/alba/.m2/repository/org/junit/platform/junit-platform-commons/1.11.4/junit-platform-commons-1.11.4.jar:/Users/alba/.m2/repository/org/apiguardian/apiguardian-api/1.1.2/apiguardian-api-1.1.2.jar:/Users/alba/.m2/repository/org/junit/jupiter/junit-jupiter-params/5.11.4/junit-jupiter-params-5.11.4.jar:/Users/alba/.m2/repository/org/junit/jupiter/junit-jupiter-engine/5.11.4/junit-jupiter-engine-5.11.4.jar:/Users/alba/.m2/repository/org/junit/platform/junit-platform-engine/1.11.4/junit-platform-engine-1.11.4.jar:"/>
     <property name="sun.cpu.endian" value="little"/>
     <property name="user.home" value="/Users/alba"/>
     <property name="user.language" value="en"/>
     <property name="java.specification.vendor" value="Oracle Corporation"/>
-    <property name="java.version.date" value="2026-01-20"/>
-    <property name="java.home" value="/opt/homebrew/Cellar/openjdk/25.0.2/libexec/openjdk.jdk/Contents/Home"/>
+    <property name="java.version.date" value="2025-09-16"/>
+    <property name="java.home" value="/Users/alba/Library/Java/JavaVirtualMachines/openjdk-25/Contents/Home"/>
     <property name="file.separator" value="/"/>
     <property name="basedir" value="/Users/alba/mydev/festival-tap/persistence/aws"/>
+    <property name="style.color" value="always"/>
     <property name="java.vm.compressedOopsMode" value="Zero based"/>
     <property name="line.separator" value="&#10;"/>
     <property name="java.vm.specification.vendor" value="Oracle Corporation"/>
     <property name="java.specification.name" value="Java Platform API Specification"/>
     <property name="apple.awt.application.name" value="ForkedBooter"/>
-    <property name="surefire.real.class.path" value="/Users/alba/mydev/festival-tap/persistence/aws/target/surefire/surefirebooter-20261130060843884_6.jar"/>
+    <property name="surefire.real.class.path" value="/Users/alba/mydev/festival-tap/persistence/aws/target/surefire/surefirebooter-20261130073825909_6.jar"/>
     <property name="sun.management.compiler" value="HotSpot 64-Bit Tiered Compilers"/>
     <property name="ftp.nonProxyHosts" value="local|*.local|169.254/16|*.169.254/16"/>
-    <property name="java.runtime.version" value="25.0.2"/>
+    <property name="java.runtime.version" value="25+36-3489"/>
     <property name="user.name" value="alba"/>
     <property name="stdout.encoding" value="UTF-8"/>
     <property name="path.separator" value=":"/>
@@ -999,29 +1172,32 @@ FILE: aws/target/surefire-reports/TEST-com.festivaltap.persistence.aws.Persisten
     <property name="java.runtime.name" value="OpenJDK Runtime Environment"/>
     <property name="file.encoding" value="UTF-8"/>
     <property name="java.vm.name" value="OpenJDK 64-Bit Server VM"/>
-    <property name="java.vendor.version" value="Homebrew"/>
+    <property name="maven.ext.class.path" value="/Users/alba/Applications/IntelliJ IDEA.app/Contents/plugins/maven/lib/intellij.maven.rt/maven-event-listener.jar"/>
     <property name="localRepository" value="/Users/alba/.m2/repository"/>
-    <property name="java.vendor.url.bug" value="https://github.com/Homebrew/homebrew-core/issues"/>
+    <property name="java.vendor.url.bug" value="https://bugreport.java.com/bugreport/"/>
     <property name="java.io.tmpdir" value="/var/folders/sf/pjphcdw5373337t185g0zjf80000gn/T/"/>
-    <property name="java.version" value="25.0.2"/>
+    <property name="idea.version" value="2026.1"/>
+    <property name="java.version" value="25"/>
     <property name="user.dir" value="/Users/alba/mydev/festival-tap/persistence/aws"/>
     <property name="os.arch" value="aarch64"/>
+    <property name="jansi.passthrough" value="true"/>
     <property name="java.vm.specification.name" value="Java Virtual Machine Specification"/>
     <property name="native.encoding" value="UTF-8"/>
     <property name="java.library.path" value="/Users/alba/Library/Java/Extensions:/Library/Java/Extensions:/Network/Library/Java/Extensions:/System/Library/Java/Extensions:/usr/lib/java:."/>
     <property name="java.vm.info" value="mixed mode"/>
     <property name="stderr.encoding" value="UTF-8"/>
-    <property name="java.vendor" value="Homebrew"/>
-    <property name="java.vm.version" value="25.0.2"/>
+    <property name="java.vendor" value="Oracle Corporation"/>
+    <property name="java.vm.version" value="25+36-3489"/>
     <property name="stdin.encoding" value="UTF-8"/>
     <property name="sun.io.unicode.encoding" value="UnicodeBig"/>
+    <property name="maven.repo.local" value="/Users/alba/.m2/repository"/>
     <property name="socksNonProxyHosts" value="local|*.local|169.254/16|*.169.254/16"/>
     <property name="java.class.version" value="69.0"/>
   </properties>
-  <testcase name="registryAndDuplicateRejectionWorkViaUnifiedEntryPoint" classname="com.festivaltap.persistence.aws.PersistenceUsingAwsTest" time="0.026"/>
-  <testcase name="eventStreamOrderingAndConflictTranslationWorkViaUnifiedEntryPoint" classname="com.festivaltap.persistence.aws.PersistenceUsingAwsTest" time="0.029"/>
-  <testcase name="persistenceUsingContractMatchesAdaptersType" classname="com.festivaltap.persistence.aws.PersistenceUsingAwsTest" time="0.001"/>
-  <testcase name="tapEventCodecRoundTripsString" classname="com.festivaltap.persistence.aws.PersistenceUsingAwsTest" time="0.013"/>
+  <testcase name="registryAndDuplicateRejectionWorkViaUnifiedEntryPoint" classname="com.festivaltap.persistence.aws.PersistenceUsingAwsTest" time="0.038"/>
+  <testcase name="eventStreamOrderingAndConflictTranslationWorkViaUnifiedEntryPoint" classname="com.festivaltap.persistence.aws.PersistenceUsingAwsTest" time="0.048"/>
+  <testcase name="persistenceUsingContractMatchesAdaptersType" classname="com.festivaltap.persistence.aws.PersistenceUsingAwsTest" time="0.002"/>
+  <testcase name="tapEventCodecRoundTripsString" classname="com.festivaltap.persistence.aws.PersistenceUsingAwsTest" time="0.017"/>
   <testcase name="tapCodecRoundTripsString" classname="com.festivaltap.persistence.aws.PersistenceUsingAwsTest" time="0.002"/>
 </testsuite>
 
@@ -1040,7 +1216,7 @@ FILE: aws/target/surefire-reports/com.festivaltap.persistence.aws.PersistenceUsi
 -------------------------------------------------------------------------------
 Test set: com.festivaltap.persistence.aws.PersistenceUsingAwsTest
 -------------------------------------------------------------------------------
-Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.087 s -- in com.festivaltap.persistence.aws.PersistenceUsingAwsTest
+Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.135 s -- in com.festivaltap.persistence.aws.PersistenceUsingAwsTest
 
 
 --------------------------------------------------------------------------------
@@ -1156,25 +1332,68 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
+/**
+ * Package-private holder grouping pure-JDK port adapters over an {@link EventStreamEngine}
+ * for {@link TapEventDto} streams.
+ *
+ * <h2>Nested Types</h2>
+ * <ol>
+ *   <li>{@link FetchingAdapter} &mdash; implements {@link TapEventFetchingPort} for reading tap
+ *       events and sequence numbers.</li>
+ *   <li>{@link PublishingAdapter} &mdash; implements {@link TapEventPublishingPort} for appending
+ *       tap events with optimistic concurrency and duplicate-event translation.</li>
+ * </ol>
+ */
 final class JDKTapEventStore {
 
     private JDKTapEventStore() {
     }
 
+    /**
+     * Pure-JDK {@link TapEventFetchingPort} adapter delegating read and sequence queries to an
+     * {@link EventStreamEngine}.
+     *
+     * <h2>Methods</h2>
+     * <ol>
+     *   <li>{@link #streamForTap(String)} &mdash; returns all persisted events for a tap.</li>
+     *   <li>{@link #getCurrentSequenceNumber(String)} &mdash; returns the current sequence number
+     *       for a tap.</li>
+     * </ol>
+     */
     static final class FetchingAdapter implements TapEventFetchingPort {
 
         private final EventStreamEngine<String, UUID, TapEventDto> stream;
 
+        /**
+         * Creates a fetching adapter backed by the given event stream engine.
+         *
+         * @param stream event stream engine keyed by tap ID and event {@link UUID}; must not be null
+         * @throws NullPointerException if {@code stream} is {@code null}
+         */
         FetchingAdapter(EventStreamEngine<String, UUID, TapEventDto> stream) {
             this.stream = Objects.requireNonNull(stream, "stream must not be null");
         }
 
+        /**
+         * Returns the ordered list of {@link TapEventDto} records for the specified tap.
+         *
+         * @param tapId identifier of the tap; must not be null
+         * @return list of events for the given tap
+         * @throws NullPointerException if {@code tapId} is {@code null}
+         */
         @Override
         public List<TapEventDto> streamForTap(String tapId) {
             Objects.requireNonNull(tapId, "tapId must not be null");
             return stream.stream(tapId);
         }
 
+        /**
+         * Returns the latest sequence number recorded for the specified tap.
+         *
+         * @param tapId identifier of the tap; must not be null
+         * @return current sequence number for the tap
+         * @throws NullPointerException if {@code tapId} is {@code null}
+         */
         @Override
         public long getCurrentSequenceNumber(String tapId) {
             Objects.requireNonNull(tapId, "tapId must not be null");
@@ -1182,14 +1401,41 @@ final class JDKTapEventStore {
         }
     }
 
+    /**
+     * Pure-JDK {@link TapEventPublishingPort} adapter delegating event appends to an
+     * {@link EventStreamEngine} and translating stream conflicts into {@link TapConflictException}.
+     *
+     * <h2>Methods</h2>
+     * <ol>
+     *   <li>{@link #append(TapEventDto, long)} &mdash; appends a {@link TapEventDto} at an
+     *       expected sequence number, translating concurrency or duplicate errors into
+     *       {@link TapConflictException}.</li>
+     * </ol>
+     */
     static final class PublishingAdapter implements TapEventPublishingPort {
 
         private final EventStreamEngine<String, UUID, TapEventDto> stream;
 
+        /**
+         * Creates a publishing adapter backed by the given event stream engine.
+         *
+         * @param stream event stream engine keyed by tap ID and event {@link UUID}; must not be null
+         * @throws NullPointerException if {@code stream} is {@code null}
+         */
         PublishingAdapter(EventStreamEngine<String, UUID, TapEventDto> stream) {
             this.stream = Objects.requireNonNull(stream, "stream must not be null");
         }
 
+        /**
+         * Appends a {@link TapEventDto} to the tap's event stream when the expected sequence
+         * number matches and the event ID is not a duplicate.
+         *
+         * @param event event DTO to append; must not be null
+         * @param expectedSequenceNumber expected current stream sequence number before appending
+         * @throws NullPointerException if {@code event} is {@code null}
+         * @throws TapConflictException if {@link OptimisticConcurrencyException} or
+         *         {@link DuplicateEventException} occurs
+         */
         @Override
         public void append(TapEventDto event, long expectedSequenceNumber) {
             Objects.requireNonNull(event, "event must not be null");
@@ -1212,7 +1458,6 @@ final class JDKTapEventStore {
     }
 }
 
-
 --------------------------------------------------------------------------------
 FILE: jdk/src/main/java/com/festivaltap/persistence/JDKTapRegistry.java
 --------------------------------------------------------------------------------
@@ -1227,14 +1472,42 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
+/**
+ * Package-private {@link TapRegistryPort} adapter delegating tap registration and lookup
+ * operations to a {@link StateStoreEngine} and translating duplicate-entity errors into
+ * {@link InvalidTapCommandException}.
+ *
+ * <h2>Methods</h2>
+ * <ol>
+ *   <li>{@link #save(TapDto)} &mdash; persists a new {@link TapDto} if absent, throwing
+ *       {@link InvalidTapCommandException} on duplicate keys.</li>
+ *   <li>{@link #findById(String)} &mdash; retrieves an optional {@link TapDto} by tap ID.</li>
+ *   <li>{@link #findAll()} &mdash; returns all registered {@link TapDto} records.</li>
+ *   <li>{@link #exists(String)} &mdash; checks whether a tap with the given ID exists.</li>
+ * </ol>
+ */
 final class JDKTapRegistry implements TapRegistryPort {
 
     private final StateStoreEngine<String, TapDto> store;
 
+    /**
+     * Creates a tap registry adapter backed by the given state store engine.
+     *
+     * @param store state store engine keyed by tap ID for {@link TapDto} values; must not be null
+     * @throws NullPointerException if {@code store} is {@code null}
+     */
     JDKTapRegistry(StateStoreEngine<String, TapDto> store) {
         this.store = Objects.requireNonNull(store, "store must not be null");
     }
 
+    /**
+     * Saves a new {@link TapDto} in the underlying store if no entry with {@code tap.id()}
+     * already exists.
+     *
+     * @param tap tap DTO to persist; must not be null
+     * @throws NullPointerException if {@code tap} is {@code null}
+     * @throws InvalidTapCommandException if a tap with {@code tap.id()} already exists
+     */
     @Override
     public void save(TapDto tap) {
         Objects.requireNonNull(tap, "tap must not be null");
@@ -1245,24 +1518,42 @@ final class JDKTapRegistry implements TapRegistryPort {
         }
     }
 
+    /**
+     * Finds a {@link TapDto} by its unique tap identifier.
+     *
+     * @param tapId identifier of the tap; must not be null
+     * @return an {@link Optional} containing the matching {@link TapDto}, or empty if not found
+     * @throws NullPointerException if {@code tapId} is {@code null}
+     */
     @Override
     public Optional<TapDto> findById(String tapId) {
         Objects.requireNonNull(tapId, "tapId must not be null");
         return store.findById(tapId);
     }
 
+    /**
+     * Returns all {@link TapDto} entries currently present in the store.
+     *
+     * @return list of all stored {@link TapDto} records
+     */
     @Override
     public List<TapDto> findAll() {
         return store.findAll();
     }
 
+    /**
+     * Checks whether a tap with the given identifier exists in the store.
+     *
+     * @param tapId identifier of the tap; must not be null
+     * @return {@code true} if a tap with {@code tapId} exists, {@code false} otherwise
+     * @throws NullPointerException if {@code tapId} is {@code null}
+     */
     @Override
     public boolean exists(String tapId) {
         Objects.requireNonNull(tapId, "tapId must not be null");
         return store.exists(tapId);
     }
 }
-
 
 --------------------------------------------------------------------------------
 FILE: jdk/src/main/java/com/festivaltap/persistence/Persistence.java
@@ -1274,11 +1565,30 @@ import com.festival.tap.core.ports.out.TapEventPublishingPort;
 import com.festival.tap.core.ports.out.TapRegistryPort;
 import java.util.Objects;
 
+/**
+ * Public entry point wiring a {@link PersistenceEngine} backend into outbound port adapters
+ * defined by {@code com.festivaltap:ports}.
+ *
+ * <h2>Methods &amp; Nested Types</h2>
+ * <ol>
+ *   <li>{@link #using(PersistenceEngine)} &mdash; constructs an {@link Adapters} bundle backed by
+ *       the given {@link PersistenceEngine}.</li>
+ *   <li>{@link Adapters} &mdash; immutable record holding wired {@link TapRegistryPort},
+ *       {@link TapEventFetchingPort}, and {@link TapEventPublishingPort} instances.</li>
+ * </ol>
+ */
 public final class Persistence {
 
     private Persistence() {
     }
 
+    /**
+     * Creates a bundle of outbound port adapters backed by the supplied {@link PersistenceEngine}.
+     *
+     * @param backend persistence engine providing state store and event stream engines; must not be null
+     * @return wired {@link Adapters} instance for outbound persistence ports
+     * @throws NullPointerException if {@code backend} is {@code null}
+     */
     public static Adapters using(PersistenceEngine backend) {
         Objects.requireNonNull(backend, "backend must not be null");
         var tapRegistry = new JDKTapRegistry(backend.tapStateStore());
@@ -1288,11 +1598,24 @@ public final class Persistence {
         return new Adapters(tapRegistry, tapEventFetching, tapEventPublishing);
     }
 
+    /**
+     * Immutable record grouping the outbound persistence port adapters wired for a
+     * {@link PersistenceEngine}.
+     *
+     * @param tapRegistry adapter implementing {@link TapRegistryPort}; must not be null
+     * @param tapEventFetching adapter implementing {@link TapEventFetchingPort}; must not be null
+     * @param tapEventPublishing adapter implementing {@link TapEventPublishingPort}; must not be null
+     */
     public record Adapters(
             TapRegistryPort tapRegistry,
             TapEventFetchingPort tapEventFetching,
             TapEventPublishingPort tapEventPublishing
     ) {
+        /**
+         * Validates that all port adapters are non-null.
+         *
+         * @throws NullPointerException if any adapter component is {@code null}
+         */
         public Adapters {
             Objects.requireNonNull(tapRegistry, "tapRegistry must not be null");
             Objects.requireNonNull(tapEventFetching, "tapEventFetching must not be null");
@@ -1300,7 +1623,6 @@ public final class Persistence {
         }
     }
 }
-
 
 --------------------------------------------------------------------------------
 FILE: jdk/src/main/java/com/festivaltap/persistence/PersistenceEngine.java
@@ -1313,18 +1635,109 @@ import com.sugarcoatlabs.persistence.event.EventStreamEngine;
 import com.sugarcoatlabs.persistence.state.StateStoreEngine;
 import java.util.UUID;
 
+/**
+ * Backend SPI supplying the {@link StateStoreEngine} and {@link EventStreamEngine} instances
+ * consumed by {@link Persistence#using(PersistenceEngine)} to wire outbound persistence ports.
+ *
+ * <h2>Methods</h2>
+ * <ol>
+ *   <li>{@link #tapStateStore()} &mdash; provides the state store engine managing {@link TapDto}
+ *       records keyed by tap ID.</li>
+ *   <li>{@link #tapEventStream()} &mdash; provides the event stream engine managing
+ *       {@link TapEventDto} records keyed by tap ID and event {@link UUID}.</li>
+ * </ol>
+ */
 public interface PersistenceEngine {
+
+    /**
+     * Returns the state store engine for {@link TapDto} entities keyed by tap identifier.
+     *
+     * @return state store engine for tap state persistence
+     */
     StateStoreEngine<String, TapDto> tapStateStore();
 
+    /**
+     * Returns the event stream engine for {@link TapEventDto} records keyed by tap identifier and
+     * event {@link UUID}.
+     *
+     * @return event stream engine for tap event persistence
+     */
     EventStreamEngine<String, UUID, TapEventDto> tapEventStream();
 }
 
+--------------------------------------------------------------------------------
+FILE: jdk/src/main/java/com/festivaltap/persistence/package-info.java
+--------------------------------------------------------------------------------
+/**
+ * Pure-JDK persistence package ({@code com.festivaltap.persistence}) providing the unified
+ * {@link Persistence#using(PersistenceEngine)} entry point, outbound port adapters for
+ * {@code com.festivaltap:ports}, and the {@link PersistenceEngine} SPI over
+ * {@code sugarcoat-labs} core engines without AWS SDK dependencies.
+ *
+ * <h2>Client API &amp; Capabilities</h2>
+ * <ul>
+ *   <li><strong>Unified Entry Point ({@link Persistence}):</strong> Invoking
+ *       {@link Persistence#using(PersistenceEngine)} with a {@link PersistenceEngine}
+ *       implementation returns a {@link Persistence.Adapters} bundle exposing
+ *       {@code TapRegistryPort}, {@code TapEventFetchingPort}, and
+ *       {@code TapEventPublishingPort} with boundary DTOs and domain exception translation.</li>
+ *   <li><strong>Backend SPI ({@link PersistenceEngine}):</strong> Implementing
+ *       {@link PersistenceEngine#tapStateStore()} and {@link PersistenceEngine#tapEventStream()}
+ *       integrates state store and event stream engines with {@link Persistence#using(PersistenceEngine)}.</li>
+ *   <li><strong>Pure-JDK Dependency Footprint:</strong> Keeps pure-JDK persistence and port
+ *       adapter wiring free of AWS SDK and DynamoDB engine dependencies.</li>
+ * </ul>
+ *
+ * <h2>Usage Examples</h2>
+ *
+ * <h3>1. Wiring a {@link PersistenceEngine}</h3>
+ * <pre>{@code
+ * Persistence.Adapters adapters = Persistence.using(engine);
+ * adapters.tapRegistry().save(new TapDto("tap-1", 12.5));
+ * }</pre>
+ *
+ * <h3>2. Consuming Outbound Ports Through {@link Persistence.Adapters}</h3>
+ * <pre>{@code
+ * var event = new TapEventDto(1L, UUID.randomUUID(), "tap-1", "POURED", Instant.now());
+ * adapters.tapEventPublishing().append(event, 1L);
+ *
+ * long sequence = adapters.tapEventFetching().getCurrentSequenceNumber("tap-1");
+ * var stream = adapters.tapEventFetching().streamForTap("tap-1");
+ * }</pre>
+ */
+package com.festivaltap.persistence;
 
 --------------------------------------------------------------------------------
 FILE: jdk/src/main/java/module-info.java
 --------------------------------------------------------------------------------
+/**
+ * JPMS module descriptor for the pure-JDK persistence module
+ * ({@code com.festivaltap:jdk}), providing the unified {@code Persistence.using(...)}
+ * entry point and port adapters over {@code sugarcoat-labs} core persistence engines
+ * without AWS SDK or DynamoDB dependencies.
+ *
+ * <h2>Module Dependencies ({@code requires})</h2>
+ * <ul>
+ *   <li>{@code requires transitive com.festivaltap.core.ports} &mdash; re-exports the core
+ *       boundary DTOs, outbound port interfaces, and exceptions so consumers of this module
+ *       automatically get the port contract types.</li>
+ *   <li>{@code requires transitive com.sugarcoatlabs.persistence} &mdash; re-exports the core
+ *       {@code sugarcoat-labs} persistence engine types ({@code StateStoreEngine} and
+ *       {@code EventStreamEngine}) exposed by {@link PersistenceEngine}.</li>
+ * </ul>
+ *
+ * <h2>Exported Types ({@code com.festivaltap.persistence})</h2>
+ * <ul>
+ *   <li>{@link Persistence} &mdash; exported as the unified entry point wiring
+ *       {@link PersistenceEngine} implementations into {@link Persistence.Adapters} for
+ *       outbound ports.</li>
+ *   <li>{@link PersistenceEngine} &mdash; exported as the backend SPI exposing state store and
+ *       event stream engines for tap configurations and tap events.</li>
+ * </ul>
+ */
 module com.festivaltap.persistence.jdk {
     requires transitive com.festivaltap.core.ports;
+    requires transitive com.sugarcoatlabs.persistence;
 
     exports com.festivaltap.persistence;
 }
@@ -1383,7 +1796,7 @@ public abstract class AbstractPersistenceContractTest {
      * through {@link Persistence.Adapters#tapRegistry()}.
      */
     @Test
-    void registryAndDuplicateRejectionWorkViaUnifiedEntryPoint() {
+    public void registryAndDuplicateRejectionWorkViaUnifiedEntryPoint() {
         Persistence.Adapters adapters = Persistence.using(createEngine());
         TapDto tap = new TapDto("tap-1", 12.5);
 
@@ -1402,7 +1815,7 @@ public abstract class AbstractPersistenceContractTest {
      * {@link Persistence.Adapters#tapEventFetching()}.
      */
     @Test
-    void eventStreamOrderingAndConflictTranslationWorkViaUnifiedEntryPoint() {
+    public void eventStreamOrderingAndConflictTranslationWorkViaUnifiedEntryPoint() {
         Persistence.Adapters adapters = Persistence.using(createEngine());
         TapEventDto first = new TapEventDto(1L, UUID.randomUUID(), "tap-1", "POURED", Instant.now());
         TapEventDto second = new TapEventDto(2L, UUID.randomUUID(), "tap-1", "POURED", Instant.now());
@@ -1416,6 +1829,7 @@ public abstract class AbstractPersistenceContractTest {
         assertThrows(TapConflictException.class, () -> eventPublishing.append(second, 2L));
     }
 }
+
 
 --------------------------------------------------------------------------------
 FILE: jdk/src/test/java/com/festivaltap/persistence/PersistenceUsingJdkTest.java
@@ -1486,6 +1900,17 @@ FILE: jdk/target/maven-archiver/pom.properties
 artifactId=jdk
 groupId=com.festivaltap
 version=1.0.0
+
+
+--------------------------------------------------------------------------------
+FILE: jdk/target/maven-status/maven-compiler-plugin/compile/default-compile/createdFiles.lst
+--------------------------------------------------------------------------------
+com/festivaltap/persistence/JDKTapEventStore$FetchingAdapter.class
+com/festivaltap/persistence/JDKTapRegistry.class
+com/festivaltap/persistence/Persistence$Adapters.class
+com/festivaltap/persistence/JDKTapEventStore$PublishingAdapter.class
+com/festivaltap/persistence/JDKTapEventStore.class
+com/festivaltap/persistence/Persistence.class
 
 
 --------------------------------------------------------------------------------
@@ -1585,20 +2010,20 @@ FILE: jdk/target/surefire-reports/TEST-com.festivaltap.persistence.JDKPersistenc
 FILE: jdk/target/surefire-reports/TEST-com.festivaltap.persistence.PersistenceUsingJdkTest.xml
 --------------------------------------------------------------------------------
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://maven.apache.org/surefire/maven-surefire-plugin/xsd/surefire-test-report.xsd" version="3.0.2" name="com.festivaltap.persistence.PersistenceUsingJdkTest" time="0.063" tests="3" errors="0" skipped="0" failures="0">
+<testsuite xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://maven.apache.org/surefire/maven-surefire-plugin/xsd/surefire-test-report.xsd" version="3.0.2" name="com.festivaltap.persistence.PersistenceUsingJdkTest" time="0.08" tests="3" errors="0" skipped="0" failures="0">
   <properties>
     <property name="java.specification.version" value="25"/>
     <property name="sun.jnu.encoding" value="UTF-8"/>
     <property name="java.class.path" value="/Users/alba/mydev/festival-tap/persistence/jdk/target/test-classes:/Users/alba/mydev/festival-tap/persistence/jdk/target/classes:/Users/alba/.m2/repository/com/festivaltap/ports/1.0.0/ports-1.0.0.jar:/Users/alba/.m2/repository/com/sugarcoatlabs/persistence-engines-core/1.0.0/persistence-engines-core-1.0.0.jar:/Users/alba/.m2/repository/org/junit/jupiter/junit-jupiter/5.11.4/junit-jupiter-5.11.4.jar:/Users/alba/.m2/repository/org/junit/jupiter/junit-jupiter-api/5.11.4/junit-jupiter-api-5.11.4.jar:/Users/alba/.m2/repository/org/opentest4j/opentest4j/1.3.0/opentest4j-1.3.0.jar:/Users/alba/.m2/repository/org/junit/platform/junit-platform-commons/1.11.4/junit-platform-commons-1.11.4.jar:/Users/alba/.m2/repository/org/apiguardian/apiguardian-api/1.1.2/apiguardian-api-1.1.2.jar:/Users/alba/.m2/repository/org/junit/jupiter/junit-jupiter-params/5.11.4/junit-jupiter-params-5.11.4.jar:/Users/alba/.m2/repository/org/junit/jupiter/junit-jupiter-engine/5.11.4/junit-jupiter-engine-5.11.4.jar:/Users/alba/.m2/repository/org/junit/platform/junit-platform-engine/1.11.4/junit-platform-engine-1.11.4.jar:"/>
-    <property name="java.vm.vendor" value="Homebrew"/>
+    <property name="java.vm.vendor" value="Oracle Corporation"/>
     <property name="sun.arch.data.model" value="64"/>
-    <property name="java.vendor.url" value="https://github.com/Homebrew/homebrew-core/issues"/>
+    <property name="java.vendor.url" value="https://java.oracle.com/"/>
     <property name="os.name" value="Mac OS X"/>
     <property name="java.vm.specification.version" value="25"/>
-    <property name="sun.java.launcher" value="SUN_STANDARD"/>
     <property name="user.country" value="FR"/>
-    <property name="sun.boot.library.path" value="/opt/homebrew/Cellar/openjdk/25.0.2/libexec/openjdk.jdk/Contents/Home/lib"/>
-    <property name="sun.java.command" value="/Users/alba/mydev/festival-tap/persistence/jdk/target/surefire/surefirebooter-20261130060843211_3.jar /Users/alba/mydev/festival-tap/persistence/jdk/target/surefire 2026-11-30T06-08-43_139-jvmRun1 surefire-20261130060843211_1tmp surefire_0-20261130060843211_2tmp"/>
+    <property name="sun.java.launcher" value="SUN_STANDARD"/>
+    <property name="sun.boot.library.path" value="/Users/alba/Library/Java/JavaVirtualMachines/openjdk-25/Contents/Home/lib"/>
+    <property name="sun.java.command" value="/Users/alba/mydev/festival-tap/persistence/jdk/target/surefire/surefirebooter-20261130073824760_3.jar /Users/alba/mydev/festival-tap/persistence/jdk/target/surefire 2026-11-30T07-38-24_688-jvmRun1 surefire-20261130073824760_1tmp surefire_0-20261130073824760_2tmp"/>
     <property name="http.nonProxyHosts" value="local|*.local|169.254/16|*.169.254/16"/>
     <property name="jdk.debug" value="release"/>
     <property name="surefire.test.class.path" value="/Users/alba/mydev/festival-tap/persistence/jdk/target/test-classes:/Users/alba/mydev/festival-tap/persistence/jdk/target/classes:/Users/alba/.m2/repository/com/festivaltap/ports/1.0.0/ports-1.0.0.jar:/Users/alba/.m2/repository/com/sugarcoatlabs/persistence-engines-core/1.0.0/persistence-engines-core-1.0.0.jar:/Users/alba/.m2/repository/org/junit/jupiter/junit-jupiter/5.11.4/junit-jupiter-5.11.4.jar:/Users/alba/.m2/repository/org/junit/jupiter/junit-jupiter-api/5.11.4/junit-jupiter-api-5.11.4.jar:/Users/alba/.m2/repository/org/opentest4j/opentest4j/1.3.0/opentest4j-1.3.0.jar:/Users/alba/.m2/repository/org/junit/platform/junit-platform-commons/1.11.4/junit-platform-commons-1.11.4.jar:/Users/alba/.m2/repository/org/apiguardian/apiguardian-api/1.1.2/apiguardian-api-1.1.2.jar:/Users/alba/.m2/repository/org/junit/jupiter/junit-jupiter-params/5.11.4/junit-jupiter-params-5.11.4.jar:/Users/alba/.m2/repository/org/junit/jupiter/junit-jupiter-engine/5.11.4/junit-jupiter-engine-5.11.4.jar:/Users/alba/.m2/repository/org/junit/platform/junit-platform-engine/1.11.4/junit-platform-engine-1.11.4.jar:"/>
@@ -1606,19 +2031,20 @@ FILE: jdk/target/surefire-reports/TEST-com.festivaltap.persistence.PersistenceUs
     <property name="user.home" value="/Users/alba"/>
     <property name="user.language" value="en"/>
     <property name="java.specification.vendor" value="Oracle Corporation"/>
-    <property name="java.version.date" value="2026-01-20"/>
-    <property name="java.home" value="/opt/homebrew/Cellar/openjdk/25.0.2/libexec/openjdk.jdk/Contents/Home"/>
+    <property name="java.version.date" value="2025-09-16"/>
+    <property name="java.home" value="/Users/alba/Library/Java/JavaVirtualMachines/openjdk-25/Contents/Home"/>
     <property name="file.separator" value="/"/>
     <property name="basedir" value="/Users/alba/mydev/festival-tap/persistence/jdk"/>
+    <property name="style.color" value="always"/>
     <property name="java.vm.compressedOopsMode" value="Zero based"/>
     <property name="line.separator" value="&#10;"/>
     <property name="java.vm.specification.vendor" value="Oracle Corporation"/>
     <property name="java.specification.name" value="Java Platform API Specification"/>
     <property name="apple.awt.application.name" value="ForkedBooter"/>
-    <property name="surefire.real.class.path" value="/Users/alba/mydev/festival-tap/persistence/jdk/target/surefire/surefirebooter-20261130060843211_3.jar"/>
+    <property name="surefire.real.class.path" value="/Users/alba/mydev/festival-tap/persistence/jdk/target/surefire/surefirebooter-20261130073824760_3.jar"/>
     <property name="sun.management.compiler" value="HotSpot 64-Bit Tiered Compilers"/>
     <property name="ftp.nonProxyHosts" value="local|*.local|169.254/16|*.169.254/16"/>
-    <property name="java.runtime.version" value="25.0.2"/>
+    <property name="java.runtime.version" value="25+36-3489"/>
     <property name="user.name" value="alba"/>
     <property name="stdout.encoding" value="UTF-8"/>
     <property name="path.separator" value=":"/>
@@ -1626,28 +2052,31 @@ FILE: jdk/target/surefire-reports/TEST-com.festivaltap.persistence.PersistenceUs
     <property name="java.runtime.name" value="OpenJDK Runtime Environment"/>
     <property name="file.encoding" value="UTF-8"/>
     <property name="java.vm.name" value="OpenJDK 64-Bit Server VM"/>
-    <property name="java.vendor.version" value="Homebrew"/>
+    <property name="maven.ext.class.path" value="/Users/alba/Applications/IntelliJ IDEA.app/Contents/plugins/maven/lib/intellij.maven.rt/maven-event-listener.jar"/>
     <property name="localRepository" value="/Users/alba/.m2/repository"/>
-    <property name="java.vendor.url.bug" value="https://github.com/Homebrew/homebrew-core/issues"/>
+    <property name="java.vendor.url.bug" value="https://bugreport.java.com/bugreport/"/>
     <property name="java.io.tmpdir" value="/var/folders/sf/pjphcdw5373337t185g0zjf80000gn/T/"/>
-    <property name="java.version" value="25.0.2"/>
+    <property name="idea.version" value="2026.1"/>
+    <property name="java.version" value="25"/>
     <property name="user.dir" value="/Users/alba/mydev/festival-tap/persistence/jdk"/>
     <property name="os.arch" value="aarch64"/>
+    <property name="jansi.passthrough" value="true"/>
     <property name="java.vm.specification.name" value="Java Virtual Machine Specification"/>
     <property name="native.encoding" value="UTF-8"/>
     <property name="java.library.path" value="/Users/alba/Library/Java/Extensions:/Library/Java/Extensions:/Network/Library/Java/Extensions:/System/Library/Java/Extensions:/usr/lib/java:."/>
     <property name="java.vm.info" value="mixed mode, sharing"/>
     <property name="stderr.encoding" value="UTF-8"/>
-    <property name="java.vendor" value="Homebrew"/>
-    <property name="java.vm.version" value="25.0.2"/>
+    <property name="java.vendor" value="Oracle Corporation"/>
+    <property name="java.vm.version" value="25+36-3489"/>
     <property name="stdin.encoding" value="UTF-8"/>
     <property name="sun.io.unicode.encoding" value="UnicodeBig"/>
+    <property name="maven.repo.local" value="/Users/alba/.m2/repository"/>
     <property name="socksNonProxyHosts" value="local|*.local|169.254/16|*.169.254/16"/>
     <property name="java.class.version" value="69.0"/>
   </properties>
-  <testcase name="registryAndDuplicateRejectionWorkViaUnifiedEntryPoint" classname="com.festivaltap.persistence.PersistenceUsingJdkTest" time="0.024"/>
-  <testcase name="eventStreamOrderingAndConflictTranslationWorkViaUnifiedEntryPoint" classname="com.festivaltap.persistence.PersistenceUsingJdkTest" time="0.024"/>
-  <testcase name="jdkBackendProvidesNonNullEngines" classname="com.festivaltap.persistence.PersistenceUsingJdkTest" time="0.001"/>
+  <testcase name="registryAndDuplicateRejectionWorkViaUnifiedEntryPoint" classname="com.festivaltap.persistence.PersistenceUsingJdkTest" time="0.022"/>
+  <testcase name="eventStreamOrderingAndConflictTranslationWorkViaUnifiedEntryPoint" classname="com.festivaltap.persistence.PersistenceUsingJdkTest" time="0.039"/>
+  <testcase name="jdkBackendProvidesNonNullEngines" classname="com.festivaltap.persistence.PersistenceUsingJdkTest" time="0.002"/>
 </testsuite>
 
 --------------------------------------------------------------------------------
@@ -1665,7 +2094,7 @@ FILE: jdk/target/surefire-reports/com.festivaltap.persistence.PersistenceUsingJd
 -------------------------------------------------------------------------------
 Test set: com.festivaltap.persistence.PersistenceUsingJdkTest
 -------------------------------------------------------------------------------
-Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.063 s -- in com.festivaltap.persistence.PersistenceUsingJdkTest
+Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.080 s -- in com.festivaltap.persistence.PersistenceUsingJdkTest
 
 
 --------------------------------------------------------------------------------

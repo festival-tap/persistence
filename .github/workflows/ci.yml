@@ -1,3 +1,20 @@
+# Specification:
+# - Workflow name: CI
+# - Triggers: push and pull_request on branch 'main'
+# - Job: verify-and-publish ("Verify Multi-Module Build & Publish on Main") on ubuntu-latest
+# - Permissions: contents: read, packages: write
+# - Steps:
+#   1. Checkout repository (actions/checkout@v4)
+#   2. Set up JDK 24 (Temurin, Maven cache via actions/setup-java@v4)
+#   3. Verify multi-module layout (pom.xml, jdk/pom.xml, aws/pom.xml, jdk/src/{main,test}/java,
+#      aws/src/{main,test}/java; fail if legacy jdk/src/java or aws/src/java exist)
+#   4. Configure Maven settings for GitHub Packages (.github/maven-settings.xml with 'github' server
+#      using GITHUB_ACTOR and GITHUB_TOKEN)
+#   5. Run Maven clean verify with local repo .m2/repository
+#   6. Verify Javadoc generation for jdk and aws modules (javadoc:jar -DskipTests)
+#   7. Deploy com.festivaltap:jdk and com.festivaltap:aws to GitHub Packages on push to refs/heads/main
+#      (-pl jdk,aws -am deploy -DskipTests)
+
 name: CI
 
 on:
@@ -74,6 +91,15 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: mvn -B -s "${MAVEN_SETTINGS}" clean verify
+
+      - name: Verify Javadoc generation for jdk and aws modules
+        env:
+          MAVEN_OPTS: -Dmaven.repo.local=${{ github.workspace }}/.m2/repository
+          MAVEN_SETTINGS: ${{ github.workspace }}/.github/maven-settings.xml
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: mvn -B -s "${MAVEN_SETTINGS}" -pl jdk,aws javadoc:jar -DskipTests
 
       - name: Deploy com.festivaltap:jdk and com.festivaltap:aws to GitHub Packages on main push
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

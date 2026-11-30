@@ -73,7 +73,7 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
-                    <argLine>--patch-module com.festivaltap.persistence.jdk=${project.basedir}/../jdk/target/test-classes --add-reads com.festivaltap.persistence.aws=com.festivaltap.persistence.jdk --add-exports com.festivaltap.persistence.jdk/com.festivaltap.persistence=com.festivaltap.persistence.aws</argLine>
+                    <argLine>--patch-module com.festivaltap.persistence.jdk=${project.basedir}/../jdk/target/test-classes --add-reads com.festivaltap.persistence.aws=com.festivaltap.persistence.jdk --add-exports com.festivaltap.persistence.jdk/com.festivaltap.persistence=com.festivaltap.persistence.aws --add-opens com.festivaltap.persistence.jdk/com.festivaltap.persistence=com.festivaltap.persistence.aws</argLine>
                 </configuration>
             </plugin>
         </plugins>

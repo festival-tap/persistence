@@ -16,26 +16,29 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
- * AWS backend test suite extending {@link AbstractPersistenceContractTest} to run shared
- * {@link Persistence#using(PersistenceEngine)} wiring checks alongside DynamoDB codec and
- * adapter contract tests.
+ * AWS test suite extending {@link AbstractPersistenceContractTest} to verify
+ * {@link Persistence#using(PersistenceEngine)} wiring, JPMS module accessibility, and
+ * {@link DynamoDbTapCodec} / {@link DynamoDbTapEventCodec} round-trips without
+ * re-testing DynamoDB engine behavior already verified in {@code sugarcoat-labs}.
  *
- * <h2>Engine &amp; tests</h2>
- * <ul>
- *   <li>{@link #createEngine()} &mdash; builds a {@link PersistenceEngine} instance for contract
- *       execution.</li>
- *   <li>{@link #tapCodecRoundTripsString()} &mdash; verifies lossless encoding and decoding of
+ * <h2>Methods</h2>
+ * <ol>
+ *   <li>{@link #createEngine()} &mdash; provides a {@link PersistenceEngine} instance for
+ *       running inherited adapter wiring and contract checks.</li>
+ *   <li>{@link #tapCodecRoundTripsString()} &mdash; verifies encoding and decoding of
  *       {@link TapDto} via {@link DynamoDbTapCodec}.</li>
- *   <li>{@link #tapEventCodecRoundTripsString()} &mdash; verifies lossless encoding and decoding of
+ *   <li>{@link #tapEventCodecRoundTripsString()} &mdash; verifies encoding and decoding of
  *       {@link TapEventDto} via {@link DynamoDbTapEventCodec}.</li>
- *   <li>{@link #persistenceUsingContractMatchesAdaptersType()} &mdash; verifies availability of
- *       {@link Persistence.Adapters} on the module classpath.</li>
- * </ul>
+ *   <li>{@link #persistenceUsingContractMatchesAdaptersType()} &mdash; verifies that
+ *       {@link Persistence.Adapters} is accessible in the AWS test module.</li>
+ * </ol>
  */
 class PersistenceUsingAwsTest extends AbstractPersistenceContractTest {
 
     /**
-     * Creates a {@link PersistenceEngine} instance for running inherited contract tests.
+     * Supplies an in-memory {@link PersistenceEngine} backed by {@link Jdk#inMemory()} to
+     * exercise shared adapter wiring without re-testing DynamoDB engine behavior verified in
+     * {@code sugarcoat-labs}.
      *
      * @return a configured {@link PersistenceEngine} instance
      */
