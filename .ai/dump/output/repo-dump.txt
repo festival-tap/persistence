@@ -1,0 +1,1117 @@
+================================================================================
+REPOSITORY DUMP: persistence
+GENERATED AT   : 2026-11-29T21:17:28Z
+================================================================================
+
+--------------------------------------------------------------------------------
+FILE: .ai/dump/dump-code.sh
+--------------------------------------------------------------------------------
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+OUT_DIR="${SCRIPT_DIR}/output"
+OUT_FILE="${OUT_DIR}/repo-dump.txt"
+TO_STDOUT=false
+
+if [[ "${1:-}" == "--stdout" ]]; then
+  TO_STDOUT=true
+fi
+
+mkdir -p "${OUT_DIR}"
+
+dump_stream() {
+  echo "================================================================================"
+  echo "REPOSITORY DUMP: $(basename "${REPO_ROOT}")"
+  echo "GENERATED AT   : $(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+  echo "================================================================================"
+  echo ""
+
+  find "${REPO_ROOT}" \
+    \( \
+      -path "${REPO_ROOT}/.git" -o \
+      -path "${REPO_ROOT}/target" -o \
+      -path "${REPO_ROOT}/.idea" -o \
+      -path "${OUT_DIR}" \
+    \) -prune -o \
+    -type f \
+    ! -name "*.jar" \
+    ! -name "*.class" \
+    ! -name "*.png" \
+    ! -name "*.jpg" \
+    ! -name "*.jpeg" \
+    ! -name "*.gif" \
+    ! -name "*.webp" \
+    ! -name "*.pdf" \
+    ! -name "*.zip" \
+    ! -name "*.tar" \
+    ! -name "*.gz" \
+    ! -name "*.lock" \
+    ! -name ".DS_Store" \
+    -print0 | LC_ALL=C sort -z | while IFS= read -r -d '' file; do
+      rel_path="${file#"${REPO_ROOT}/"}"
+
+      if grep -Iq . "${file}" 2>/dev/null; then
+        echo "--------------------------------------------------------------------------------"
+        echo "FILE: ${rel_path}"
+        echo "--------------------------------------------------------------------------------"
+        cat "${file}"
+        echo ""
+        echo ""
+      fi
+    done
+}
+
+if [[ "${TO_STDOUT}" == true ]]; then
+  dump_stream
+else
+  dump_stream > "${OUT_FILE}"
+  echo "Dumped repository to: ${OUT_FILE}"
+fi
+
+--------------------------------------------------------------------------------
+FILE: .github/workflows/ci.yml
+--------------------------------------------------------------------------------
+# ==============================================================================
+# SPEC (Source of Truth):
+# - Workflow: Persistence CI & GitHub Packages Publisher (`festival-tap/persistence`).
+# - Version Policy: Release version `1.0.0` across `com.festivaltap:persistence`,
+#   `com.festivaltap:core-ports`, and `com.sugarcoatlabs` persistence engines.
+# - Triggers: Runs on every push or pull request targeting `main`.
+# - Runtime & Build: Uses `ubuntu-latest` with Eclipse Temurin JDK 24 and Maven
+#   dependency caching (`actions/setup-java@v5`).
+# - Credentials & Repositories: Generates `${MAVEN_SETTINGS}` (`/tmp/settings.xml`)
+#   with `<server>` entries for `github-sugarcoat-labs-core`,
+#   `github-sugarcoat-labs-dynamodb`, `github-festival-tap-core-ports`, and
+#   `github-festival-tap` using `${env.GITHUB_ACTOR}` and `${env.PACKAGES_TOKEN}`
+#   (`secrets.GH_PACKAGES_TOKEN` falling back to `secrets.GITHUB_TOKEN`).
+# - Verification & Publishing:
+#     * All pushes and PRs targeting `main` run `mvn -B -s "${MAVEN_SETTINGS}" clean verify`.
+#     * Pushes to `main` also run `mvn -B -s "${MAVEN_SETTINGS}" deploy -DskipTests`
+#       to publish `com.festivaltap:persistence` (`1.0.0`) to GitHub Packages
+#       (`https://maven.pkg.github.com/festival-tap/persistence`).
+# - Permissions: Requires `contents: read` and `packages: write`.
+# ==============================================================================
+
+name: Persistence CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  MAVEN_SETTINGS: /tmp/settings.xml
+  GITHUB_ACTOR: ${{ github.actor }}
+  PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
+
+jobs:
+  build-and-test:
+    name: Build, Verify & Publish (JDK 24)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 24
+        uses: actions/setup-java@v5
+        with:
+          java-version: '24'
+          distribution: 'temurin'
+          cache: 'maven'
+
+      - name: Configure Maven settings for GitHub Packages
+        run: |
+          set -euo pipefail
+          cat << 'EOF' > "${MAVEN_SETTINGS}"
+          <settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
+                    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                    xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0
+                                        http://maven.apache.org/xsd/settings-1.0.0.xsd">
+            <servers>
+              <server>
+                <id>github-sugarcoat-labs-core</id>
+                <username>${env.GITHUB_ACTOR}</username>
+                <password>${env.PACKAGES_TOKEN}</password>
+              </server>
+              <server>
+                <id>github-sugarcoat-labs-dynamodb</id>
+                <username>${env.GITHUB_ACTOR}</username>
+                <password>${env.PACKAGES_TOKEN}</password>
+              </server>
+              <server>
+                <id>github-festival-tap-core-ports</id>
+                <username>${env.GITHUB_ACTOR}</username>
+                <password>${env.PACKAGES_TOKEN}</password>
+              </server>
+              <server>
+                <id>github-festival-tap</id>
+                <username>${env.GITHUB_ACTOR}</username>
+                <password>${env.PACKAGES_TOKEN}</password>
+              </server>
+            </servers>
+          </settings>
+          EOF
+
+      - name: Build and run unit tests
+        run: mvn -B -s "${MAVEN_SETTINGS}" clean verify
+
+      - name: Publish package to GitHub Packages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: mvn -B -s "${MAVEN_SETTINGS}" deploy -DskipTests
+
+--------------------------------------------------------------------------------
+FILE: .gitignore
+--------------------------------------------------------------------------------
+# Maven build output
+target/
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+pom.xml.next
+release.properties
+dependency-reduced-pom.xml
+buildNumber.properties
+
+# IntelliJ IDEA
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# macOS
+.DS_Store
+
+
+--------------------------------------------------------------------------------
+FILE: LICENSE
+--------------------------------------------------------------------------------
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "[]"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright [yyyy] [name of copyright owner]
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+
+
+--------------------------------------------------------------------------------
+FILE: README.md
+--------------------------------------------------------------------------------
+# festival-tap/persistence
+
+Swappable **Java 24** persistence adapters implementing the outbound repository and event-store ports of the **festival-tap** platform for both **pure-JDK in-memory** and **AWS DynamoDB** backends.
+
+This module acts as the single persistence boundary for the entire platform—wrapping `sugarcoat-labs/persistence-engines-core` (`Jdk.inMemory()`) and `sugarcoat-labs/persistence-engines-dynamodb` (`DynamoDb.client(...)`) once behind clean `com.festivaltap.core.ports.out` adapters so `core-domain`, `ingress`, and `cloud-deploy` never couple directly to storage engines or AWS SDK internals.
+
+---
+
+## Architectural Role in the Hexagon
+
+```text
+  festival-tap/core-ports        (Domain models, exceptions, outbound port contracts)
+          ▲
+          │  (requires transitive)
+          │
+  festival-tap/persistence       (Implements TapRegistryPort, TapEventFetchingPort, TapEventPublishingPort)
+          │
+          ├──▶ Persistence.jdk()              ──▶ Wraps persistence-engines-core (Jdk.inMemory())
+          └──▶ Persistence.aws(client, ...)   ──▶ Wraps persistence-engines-dynamodb (DynamoDb.client(...))
+```
+
+### Design Principles
+1. **One Behavioral Contract, Two Realizations:** Both `Persistence.jdk()` and `Persistence.aws(...)` adapt the exact same `EventStreamEngine` and `StateStoreEngine` contracts from `sugarcoat-labs`, guaranteeing 100% behavioral parity between local tests and AWS production deployments.
+2. **Strict JPMS Encapsulation:** Internal adapter and codec classes remain unexported; consumers interact only with `Persistence` and the `core-ports` interfaces (`TapRegistryPort`, `TapEventFetchingPort`, `TapEventPublishingPort`).
+3. **Domain Exception Translation:** Storage-level concurrency and duplicate errors (`OptimisticConcurrencyException`, `DuplicateEventException`, `DuplicateEntityException`) are caught and translated into `com.festivaltap.core.exception.SequenceConflictException` (or `InvalidTapCommandException`) at the adapter boundary.
+4. **Zero-Framework Serialization for DynamoDB:** Uses lightweight `DynamoDbCodec<Tap>` and `DynamoDbCodec<TapEvent>` codecs without introducing Jackson or reflection dependencies into the core hexagon.
+
+---
+
+## Implemented Outbound Ports
+
+| Port Interface (`core-ports`) | Underlying Sugarcoat Engine | Responsibility |
+| :--- | :--- | :--- |
+| `TapRegistryPort` | `StateStoreEngine<String, Tap>` | Stores and retrieves static `Tap` dispenser configurations (`save`, `findById`, `findAll`, `exists`). |
+| `TapEventFetchingPort` | `EventStreamEngine<String, UUID, TapEvent>` | Streams chronological `TapEvent` history and queries the current sequence number per tap. |
+| `TapEventPublishingPort` | `EventStreamEngine<String, UUID, TapEvent>` | Atomically appends `TapEvent` records with optimistic concurrency checks (`expectedSequenceNumber`). |
+
+---
+
+## Usage
+
+### 1. Pure-JDK In-Memory Backend (Unit, Contract & Local Integration Tests)
+```java
+Persistence.Adapters adapters = Persistence.jdk();
+
+TapRegistryPort registry = adapters.tapRegistry();
+TapEventFetchingPort eventFetching = adapters.tapEventFetching();
+TapEventPublishingPort eventPublishing = adapters.tapEventPublishing();
+```
+
+### 2. AWS DynamoDB Backend (Production & Cloud E2E Suites)
+```java
+DynamoDbClient dynamoDbClient = DynamoDbClient.create();
+Persistence.Adapters adapters = Persistence.aws(dynamoDbClient, "tap-configs", "tap-events");
+
+TapRegistryPort registry = adapters.tapRegistry();
+TapEventFetchingPort eventFetching = adapters.tapEventFetching();
+TapEventPublishingPort eventPublishing = adapters.tapEventPublishing();
+```
+
+---
+
+## Repository Structure
+
+```text
+festival-tap/persistence/
+├── pom.xml                                                 # Java 24, core-ports, persistence-engines-core & dynamodb
+├── README.md
+└── src/
+    ├── main/java/
+    │   ├── module-info.java                                # module com.festivaltap.persistence
+    │   └── com/festivaltap/persistence/
+    │       ├── Persistence.java                            # Public entry point: Persistence.jdk() & Persistence.aws(...)
+    │       └── adapter/                                    # Internal engine adapters & codecs (not exported)
+    │           ├── EngineTapRegistryAdapter.java
+    │           ├── EngineTapEventStoreAdapter.java
+    │           └── TapDynamoDbCodecs.java
+    └── test/java/
+        └── com/festivaltap/persistence/
+            └── PersistenceIntegrationTest.java             # Integration verification for JDK & DynamoDB adapters
+```
+
+---
+
+## Build & Local Installation
+
+Ensure `festival-tap/core` (`core-ports`), `sugarcoat-labs/persistence-engines-core`, and `sugarcoat-labs/persistence-engines-dynamodb` are installed in `~/.m2/repository`, then build and install `persistence`:
+
+```bash
+mvn clean install
+```
+
+
+--------------------------------------------------------------------------------
+FILE: pom.xml
+--------------------------------------------------------------------------------
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0
+                             http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <!--
+        SPEC (Source of Truth):
+        - Module: com.festivaltap:persistence (version 1.0.0, jar), implementing swappable JDK and AWS DynamoDB persistence adapters for festival-tap.
+        - Runtime/Java target: Requires Java 24 or higher and compiles with Java 24 release target.
+        - What is downloaded (inbound):
+          * From https://maven.pkg.github.com/sugarcoat-labs: com.sugarcoatlabs:persistence-engines-core (1.0.0) and com.sugarcoatlabs:persistence-engines-dynamodb (1.0.0).
+          * From https://maven.pkg.github.com/festival-tap: com.festivaltap:core-ports (1.0.0, the outbound ports contract).
+          * From Maven Central (test scope only): org.junit.jupiter:junit-jupiter for adapter tests.
+        - Boundary rule: This module may depend on com.festivaltap:core-ports, and must never depend on com.festivaltap:core-domain.
+        - What is distributed (outbound): Publishes com.festivaltap:persistence (1.0.0 jar and pom) to https://maven.pkg.github.com/festival-tap/persistence.
+        -->
+
+    <groupId>com.festivaltap</groupId>
+    <artifactId>persistence</artifactId>
+    <version>1.0.0</version>
+    <packaging>jar</packaging>
+
+    <name>Festival Tap - Persistence</name>
+    <description>Swappable JDK and AWS DynamoDB persistence adapters implementing outbound repository and event store ports for festival-tap.</description>
+    <url>https://github.com/festival-tap/persistence</url>
+
+    <licenses>
+        <license>
+            <name>Apache License, Version 2.0</name>
+            <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+        </license>
+    </licenses>
+
+    <scm>
+        <connection>scm:git:https://github.com/festival-tap/persistence.git</connection>
+        <developerConnection>scm:git:ssh://git@github.com/festival-tap/persistence.git</developerConnection>
+        <url>https://github.com/festival-tap/persistence</url>
+    </scm>
+
+    <properties>
+        <maven.compiler.release>24</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+
+        <core.version>1.0.0</core.version>
+        <sugarcoat.version>1.0.0</sugarcoat.version>
+        <junit.version>5.11.4</junit.version>
+
+        <maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
+        <maven-surefire-plugin.version>3.5.5</maven-surefire-plugin.version>
+        <maven-jar-plugin.version>3.5.1</maven-jar-plugin.version>
+        <maven-deploy-plugin.version>3.2.0</maven-deploy-plugin.version>
+        <maven-enforcer-plugin.version>3.6.3</maven-enforcer-plugin.version>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.sugarcoatlabs</groupId>
+            <artifactId>persistence-engines-core</artifactId>
+            <version>${sugarcoat.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.sugarcoatlabs</groupId>
+            <artifactId>persistence-engines-dynamodb</artifactId>
+            <version>${sugarcoat.version}</version>
+        </dependency>
+        <!-- Core ports contract -->
+        <dependency>
+            <groupId>com.festivaltap</groupId>
+            <artifactId>core-ports</artifactId>
+            <version>${core.version}</version>
+        </dependency>
+
+        <!-- JUnit 5 for adapter tests -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>${junit.version}</version>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <repositories>
+        <repository>
+            <id>github-sugarcoat-labs-core</id>
+            <name>GitHub Packages - persistence-engines-core</name>
+            <url>https://maven.pkg.github.com/sugarcoat-labs/persistence-engines-core</url>
+            <releases>
+                <enabled>true</enabled>
+            </releases>
+            <snapshots>
+                <enabled>false</enabled>
+            </snapshots>
+        </repository>
+        <repository>
+            <id>github-sugarcoat-labs-dynamodb</id>
+            <name>GitHub Packages - persistence-engines-dynamodb</name>
+            <url>https://maven.pkg.github.com/sugarcoat-labs/persistence-engines-dynamodb</url>
+            <releases>
+                <enabled>true</enabled>
+            </releases>
+            <snapshots>
+                <enabled>false</enabled>
+            </snapshots>
+        </repository>
+        <repository>
+            <id>github-festival-tap-core-ports</id>
+            <name>GitHub Packages - core-ports</name>
+            <url>https://maven.pkg.github.com/festival-tap/core-ports</url>
+            <releases>
+                <enabled>true</enabled>
+            </releases>
+            <snapshots>
+                <enabled>false</enabled>
+            </snapshots>
+        </repository>
+    </repositories>
+
+    <build>
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-compiler-plugin</artifactId>
+                    <version>${maven-compiler-plugin.version}</version>
+                    <configuration>
+                        <release>${maven.compiler.release}</release>
+                    </configuration>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-surefire-plugin</artifactId>
+                    <version>${maven-surefire-plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-jar-plugin</artifactId>
+                    <version>${maven-jar-plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-deploy-plugin</artifactId>
+                    <version>${maven-deploy-plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-enforcer-plugin</artifactId>
+                    <version>${maven-enforcer-plugin.version}</version>
+                </plugin>
+            </plugins>
+        </pluginManagement>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>enforce-spec</id>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <requireJavaVersion>
+                                    <version>[24,)</version>
+                                </requireJavaVersion>
+                                <bannedDependencies>
+                                    <excludes>
+                                        <exclude>com.festivaltap:core-domain</exclude>
+                                    </excludes>
+                                </bannedDependencies>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-deploy-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+    <distributionManagement>
+        <repository>
+            <id>github-festival-tap</id>
+            <name>GitHub Packages - festival-tap/persistence</name>
+            <url>https://maven.pkg.github.com/festival-tap/persistence</url>
+        </repository>
+        <snapshotRepository>
+            <id>github-festival-tap</id>
+            <name>GitHub Packages - festival-tap/persistence</name>
+            <url>https://maven.pkg.github.com/festival-tap/persistence</url>
+        </snapshotRepository>
+    </distributionManagement>
+</project>
+
+--------------------------------------------------------------------------------
+FILE: src/main/java/com/festivaltap/persistence/Persistence.java
+--------------------------------------------------------------------------------
+package com.festivaltap.persistence;
+
+import com.festivaltap.core.model.Tap;
+import com.festivaltap.core.model.TapEvent;
+import com.festivaltap.core.ports.out.TapEventFetchingPort;
+import com.festivaltap.core.ports.out.TapEventPublishingPort;
+import com.festivaltap.core.ports.out.TapRegistryPort;
+import com.festivaltap.persistence.adapter.EngineTapEventStoreAdapter;
+import com.festivaltap.persistence.adapter.EngineTapRegistryAdapter;
+import com.sugarcoatlabs.persistence.Jdk;
+import com.sugarcoatlabs.persistence.PersistenceEngines;
+import com.sugarcoatlabs.persistence.dynamodb.DynamoDb;
+import com.sugarcoatlabs.persistence.dynamodb.DynamoDbCodec;
+import com.sugarcoatlabs.persistence.event.EventStreamEngine;
+import com.sugarcoatlabs.persistence.state.StateStoreEngine;
+import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
+
+import java.util.Objects;
+import java.util.UUID;
+
+/**
+ * Unified public factory for instantiating swappable {@code festival-tap} outbound persistence
+ * adapters backed by either pure-JDK in-memory storage engines or AWS DynamoDB.
+ *
+ * <p>This class serves as the single entry point exported by the {@code com.festivaltap.persistence}
+ * JPMS module. Internal adapter implementations remain encapsulated, ensuring consuming modules
+ * ({@code core-domain}, {@code ingress}, {@code cloud-deploy}) depend strictly on the outbound
+ * port contracts defined in {@code com.festivaltap.core.ports.out}:</p>
+ * <ul>
+ *   <li>{@link TapRegistryPort} — Static dispenser asset registration and lookup.</li>
+ *   <li>{@link TapEventFetchingPort} — Chronological event stream replay and sequence queries.</li>
+ *   <li>{@link TapEventPublishingPort} — Atomic event appending with optimistic concurrency control.</li>
+ * </ul>
+ *
+ * <h2>Quick Start: Pure-JDK In-Memory Backend</h2>
+ * <p>Ideal for domain behavioral suites, consumer-driven contract tests, and local development
+ * without external infrastructure:</p>
+ * {@snippet :
+ * Persistence.Adapters persistence = Persistence.jdk();
+ *
+ * TapService tapService = new TapService(persistence.tapRegistry(), idGenerator);
+ * TapEventIngressService ingressService = new TapEventIngressService(
+ *         persistence.tapRegistry(),
+ *         persistence.tapEventFetching(),
+ *         persistence.tapEventPublishing(),
+ *         idGenerator
+ * );
+ * }
+ *
+ * <h2>Production: AWS DynamoDB Backend</h2>
+ * <p>Backed by {@link DynamoDb#client(DynamoDbClient)} for durable, horizontally scalable
+ * deployments:</p>
+ * {@snippet :
+ * try (DynamoDbClient dynamoClient = DynamoDbClient.create()) {
+ *     Persistence.Adapters persistence = Persistence.aws(
+ *             dynamoClient,
+ *             "festival-tap-registry",
+ *             "festival-tap-events",
+ *             tapCodec,
+ *             tapEventCodec
+ *     );
+ *
+ *     TapRegistryPort registry = persistence.tapRegistry();
+ *     TapEventPublishingPort publisher = persistence.tapEventPublishing();
+ * }
+ * }
+ *
+ * @see Adapters
+ * @see TapRegistryPort
+ * @see TapEventFetchingPort
+ * @see TapEventPublishingPort
+ */
+public final class Persistence {
+
+    private Persistence() {
+    }
+
+    /**
+     * Immutable bundle of wired outbound persistence ports sharing consistent underlying
+     * storage engines.
+     *
+     * <p>Within a single {@code Adapters} instance, {@link #tapEventFetching()} and
+     * {@link #tapEventPublishing()} operate against the exact same underlying event stream
+     * engine so appended events are immediately visible to subsequent stream reads.</p>
+     *
+     * @param tapRegistry        outbound port for storing and querying {@link Tap} configurations
+     * @param tapEventFetching   outbound read-side port for streaming {@link TapEvent} history
+     * @param tapEventPublishing outbound write-side port for atomically appending {@link TapEvent} records
+     */
+    public record Adapters(
+            TapRegistryPort tapRegistry,
+            TapEventFetchingPort tapEventFetching,
+            TapEventPublishingPort tapEventPublishing
+    ) {
+        /**
+         * Validates that all wired port references are non-null.
+         *
+         * @throws NullPointerException if any port reference is {@code null}
+         */
+        public Adapters {
+            Objects.requireNonNull(tapRegistry, "tapRegistry must not be null");
+            Objects.requireNonNull(tapEventFetching, "tapEventFetching must not be null");
+            Objects.requireNonNull(tapEventPublishing, "tapEventPublishing must not be null");
+        }
+    }
+
+    /**
+     * Creates a fresh, isolated set of pure-JDK in-memory persistence adapters backed by
+     * {@link Jdk#inMemory()}.
+     *
+     * <p>Each invocation provisions independent in-memory state store and event stream
+     * instances, making it safe to call inside JUnit {@code @BeforeEach} setup methods for
+     * complete test isolation without shared state across test cases.</p>
+     *
+     * <h3>Example</h3>
+     * {@snippet :
+     * Persistence.Adapters adapters = Persistence.jdk();
+     * adapters.tapRegistry().save(new Tap("tap-01", 0.05));
+     * boolean exists = adapters.tapRegistry().exists("tap-01"); // true
+     * }
+     *
+     * @return a newly initialized {@link Adapters} bundle backed by thread-safe in-memory engines
+     */
+    public static Adapters jdk() {
+        StateStoreEngine<String, Tap> stateStore = PersistenceEngines.using(Jdk.inMemory()).stateStore();
+        EventStreamEngine<String, UUID, TapEvent> eventStream = PersistenceEngines.using(Jdk.inMemory()).eventStream();
+
+        EngineTapRegistryAdapter registryAdapter = new EngineTapRegistryAdapter(stateStore);
+        EngineTapEventStoreAdapter eventStoreAdapter = new EngineTapEventStoreAdapter(eventStream);
+
+        return new Adapters(registryAdapter, eventStoreAdapter, eventStoreAdapter);
+    }
+
+    /**
+     * Creates a set of AWS DynamoDB persistence adapters backed by
+     * {@link DynamoDb#client(DynamoDbClient)}.
+     *
+     * <p>Caller retains lifecycle ownership of the supplied {@link DynamoDbClient} and is
+     * responsible for closing it on application shutdown. The target DynamoDB tables must
+     * already exist and match the key schema expected by {@code persistence-engines-dynamodb}.</p>
+     *
+     * <h3>Example</h3>
+     * {@snippet :
+     * DynamoDbClient client = DynamoDbClient.create();
+     * Persistence.Adapters adapters = Persistence.aws(
+     *         client,
+     *         "tap-configs",
+     *         "tap-events",
+     *         tapCodec,
+     *         tapEventCodec
+     * );
+     * }
+     *
+     * @param client                  configured AWS SDK v2 {@link DynamoDbClient} instance
+     * @param tapRegistryTableName    DynamoDB table name storing {@link Tap} configurations
+     * @param tapEventStreamTableName DynamoDB table name storing append-only {@link TapEvent} streams
+     * @param tapCodec                serialization codec converting {@link Tap} records to/from DynamoDB attributes
+     * @param tapEventCodec           serialization codec converting {@link TapEvent} records to/from DynamoDB attributes
+     * @return an {@link Adapters} bundle wired to the specified AWS DynamoDB tables
+     * @throws NullPointerException if any parameter is {@code null}
+     */
+    public static Adapters aws(
+            DynamoDbClient client,
+            String tapRegistryTableName,
+            String tapEventStreamTableName,
+            DynamoDbCodec<Tap> tapCodec,
+            DynamoDbCodec<TapEvent> tapEventCodec
+    ) {
+        Objects.requireNonNull(client, "client must not be null");
+        Objects.requireNonNull(tapRegistryTableName, "tapRegistryTableName must not be null");
+        Objects.requireNonNull(tapEventStreamTableName, "tapEventStreamTableName must not be null");
+        Objects.requireNonNull(tapCodec, "tapCodec must not be null");
+        Objects.requireNonNull(tapEventCodec, "tapEventCodec must not be null");
+
+        StateStoreEngine<String, Tap> stateStore = PersistenceEngines.using(DynamoDb.client(client))
+                .table(tapRegistryTableName)
+                .stateStore(DynamoDbCodec.strings(), tapCodec);
+
+        EventStreamEngine<String, UUID, TapEvent> eventStream = PersistenceEngines.using(DynamoDb.client(client))
+                .table(tapEventStreamTableName)
+                .eventStream(DynamoDbCodec.strings(), DynamoDbCodec.uuids(), tapEventCodec);
+
+        EngineTapRegistryAdapter registryAdapter = new EngineTapRegistryAdapter(stateStore);
+        EngineTapEventStoreAdapter eventStoreAdapter = new EngineTapEventStoreAdapter(eventStream);
+
+        return new Adapters(registryAdapter, eventStoreAdapter, eventStoreAdapter);
+    }
+}
+
+
+--------------------------------------------------------------------------------
+FILE: src/main/java/com/festivaltap/persistence/adapter/EngineTapEventStoreAdapter.java
+--------------------------------------------------------------------------------
+package com.festivaltap.persistence.adapter;
+
+import com.festivaltap.core.exception.SequenceConflictException;
+import com.festivaltap.core.model.TapEvent;
+import com.festivaltap.core.ports.out.TapEventFetchingPort;
+import com.festivaltap.core.ports.out.TapEventPublishingPort;
+import com.sugarcoatlabs.persistence.event.EventStreamEngine;
+import com.sugarcoatlabs.persistence.exception.DuplicateEventException;
+import com.sugarcoatlabs.persistence.exception.OptimisticConcurrencyException;
+
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+
+public final class EngineTapEventStoreAdapter
+        implements TapEventFetchingPort, TapEventPublishingPort {
+
+    private final EventStreamEngine<String, UUID, TapEvent> eventStream;
+
+    public EngineTapEventStoreAdapter(EventStreamEngine<String, UUID, TapEvent> eventStream) {
+        this.eventStream = Objects.requireNonNull(eventStream, "eventStream must not be null");
+    }
+
+    @Override
+    public void append(TapEvent event, long expectedSequenceNumber) {
+        if (event == null) {
+            throw new IllegalArgumentException("TapEvent must not be null");
+        }
+        if (expectedSequenceNumber < 1) {
+            throw new IllegalArgumentException("expectedSequenceNumber must be >= 1");
+        }
+        try {
+            eventStream.append(
+                    event.tapId(),
+                    event.eventId(),
+                    event.sequenceNumber(),
+                    expectedSequenceNumber,
+                    event
+            );
+        } catch (OptimisticConcurrencyException | DuplicateEventException ex) {
+            long actualSequence = eventStream.currentSequence(event.tapId());
+            throw new SequenceConflictException(event.tapId(), expectedSequenceNumber, actualSequence);
+        }
+    }
+
+    @Override
+    public long getCurrentSequenceNumber(String tapId) {
+        validateTapId(tapId);
+        return eventStream.currentSequence(tapId);
+    }
+
+    @Override
+    public List<TapEvent> streamForTap(String tapId) {
+        validateTapId(tapId);
+        return eventStream.stream(tapId);
+    }
+
+    private void validateTapId(String tapId) {
+        if (tapId == null || tapId.isBlank()) {
+            throw new IllegalArgumentException("tapId must not be null or blank");
+        }
+    }
+}
+
+
+--------------------------------------------------------------------------------
+FILE: src/main/java/com/festivaltap/persistence/adapter/EngineTapRegistryAdapter.java
+--------------------------------------------------------------------------------
+package com.festivaltap.persistence.adapter;
+
+import com.festivaltap.core.exception.InvalidTapCommandException;
+import com.festivaltap.core.model.Tap;
+import com.festivaltap.core.ports.out.TapRegistryPort;
+import com.sugarcoatlabs.persistence.exception.DuplicateEntityException;
+import com.sugarcoatlabs.persistence.state.StateStoreEngine;
+
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+
+public final class EngineTapRegistryAdapter implements TapRegistryPort {
+
+    private final StateStoreEngine<String, Tap> stateStore;
+
+    public EngineTapRegistryAdapter(StateStoreEngine<String, Tap> stateStore) {
+        this.stateStore = Objects.requireNonNull(stateStore, "stateStore must not be null");
+    }
+
+    @Override
+    public void save(Tap tap) {
+        if (tap == null) {
+            throw new IllegalArgumentException("Tap must not be null");
+        }
+        try {
+            stateStore.putIfAbsent(tap.id(), tap);
+        } catch (DuplicateEntityException ex) {
+            throw new InvalidTapCommandException("Tap already registered with id: " + tap.id(), ex);
+        }
+    }
+
+    @Override
+    public Optional<Tap> findById(String id) {
+        validateId(id);
+        return stateStore.findById(id);
+    }
+
+    @Override
+    public List<Tap> findAll() {
+        return stateStore.findAll();
+    }
+
+    @Override
+    public boolean exists(String id) {
+        validateId(id);
+        return stateStore.exists(id);
+    }
+
+    private void validateId(String id) {
+        if (id == null || id.isBlank()) {
+            throw new IllegalArgumentException("Tap id must not be null or blank");
+        }
+    }
+}
+
+
+--------------------------------------------------------------------------------
+FILE: src/main/java/module-info.java
+--------------------------------------------------------------------------------
+/**
+ * Provides swappable pure-JDK and AWS DynamoDB persistence adapters implementing the
+ * outbound repository and event-store ports of the {@code festival-tap} hexagon.
+ */
+module com.festivaltap.persistence {
+    requires transitive com.festivaltap.core.ports;
+    requires transitive software.amazon.awssdk.services.dynamodb;
+    requires com.sugarcoatlabs.persistence;
+    requires com.sugarcoatlabs.persistence.dynamodb;
+
+    exports com.festivaltap.persistence;
+}
+
+
+--------------------------------------------------------------------------------
+FILE: src/test/java/com/festivaltap/persistence/PersistenceIntegrationTest.java
+--------------------------------------------------------------------------------
+package com.festivaltap.persistence;
+
+import com.festivaltap.core.exception.InvalidTapCommandException;
+import com.festivaltap.core.exception.SequenceConflictException;
+import com.festivaltap.core.model.Tap;
+import com.festivaltap.core.model.TapEvent;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class PersistenceIntegrationTest {
+
+    private Persistence.Adapters adapters;
+
+    @BeforeEach
+    void setUp() {
+        adapters = Persistence.jdk();
+    }
+
+    @Test
+    void tapRegistryStoresRetrievesAndRejectsDuplicates() {
+        Tap tap = new Tap("tap-01", 0.05);
+
+        assertFalse(adapters.tapRegistry().exists("tap-01"));
+        assertTrue(adapters.tapRegistry().findById("tap-01").isEmpty());
+
+        adapters.tapRegistry().save(tap);
+
+        assertTrue(adapters.tapRegistry().exists("tap-01"));
+        assertEquals(tap, adapters.tapRegistry().findById("tap-01").orElseThrow());
+        assertEquals(List.of(tap), adapters.tapRegistry().findAll());
+
+        assertThrows(InvalidTapCommandException.class, () -> adapters.tapRegistry().save(tap));
+    }
+
+    @Test
+    void eventStoreAppendsChronologicallyAndEnforcesOptimisticConcurrency() {
+        String tapId = "tap-01";
+        Instant t1 = Instant.parse("2026-11-23T20:00:00Z");
+        Instant t2 = Instant.parse("2026-11-23T20:00:10Z");
+
+        assertEquals(0L, adapters.tapEventFetching().getCurrentSequenceNumber(tapId));
+        assertTrue(adapters.tapEventFetching().streamForTap(tapId).isEmpty());
+
+        TapEvent openEvent = new TapEvent(1L, UUID.randomUUID(), tapId, "open", t1);
+        TapEvent closeEvent = new TapEvent(2L, UUID.randomUUID(), tapId, "close", t2);
+
+        adapters.tapEventPublishing().append(openEvent, 1L);
+        adapters.tapEventPublishing().append(closeEvent, 2L);
+
+        assertEquals(2L, adapters.tapEventFetching().getCurrentSequenceNumber(tapId));
+        assertEquals(List.of(openEvent, closeEvent), adapters.tapEventFetching().streamForTap(tapId));
+
+        TapEvent staleEvent = new TapEvent(2L, UUID.randomUUID(), tapId, "open", t2.plusSeconds(5));
+        assertThrows(SequenceConflictException.class,
+                () -> adapters.tapEventPublishing().append(staleEvent, 2L));
+    }
+}
+
+

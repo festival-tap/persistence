@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0
+                             http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.festivaltap</groupId>
+        <artifactId>persistence</artifactId>
+        <version>1.0.0</version>
+    </parent>
+
+    <artifactId>persistence-jdk</artifactId>
+    <packaging>jar</packaging>
+
+    <name>Festival Tap - Persistence Connector &amp; JDK Engine</name>
+    <description>Bridges festival-tap outbound ports to sugarcoat-labs persistence-engines-core and provides pure-JDK engine instantiation without AWS SDK dependencies.</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.festivaltap</groupId>
+            <artifactId>ports</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.sugarcoatlabs</groupId>
+            <artifactId>persistence-engines-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <configuration>
+                    <archive>
+                        <manifestEntries>
+                            <Automatic-Module-Name>com.festivaltap.persistence.jdk</Automatic-Module-Name>
+                        </manifestEntries>
+                    </archive>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>attach-test-jar</id>
+                        <goals>
+                            <goal>test-jar</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>enforce-no-aws-in-jdk</id>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <bannedDependencies>
+                                    <searchTransitive>true</searchTransitive>
+                                    <message>persistence-jdk must remain free of AWS SDK and DynamoDB dependencies.</message>
+                                    <excludes>
+                                        <exclude>software.amazon.awssdk:*</exclude>
+                                        <exclude>com.sugarcoatlabs:persistence-engines-dynamodb</exclude>
+                                    </excludes>
+                                </bannedDependencies>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>
