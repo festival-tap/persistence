@@ -34,6 +34,10 @@ jobs:
       contents: read
       packages: write
 
+    env:
+      MAVEN_OPTS: -Dmaven.repo.local=${{ github.workspace }}/.m2/repository
+      MAVEN_SETTINGS: ${{ github.workspace }}/.github/maven-settings.xml
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -61,7 +65,6 @@ jobs:
 
       - name: Configure Maven settings for GitHub Packages
         env:
-          MAVEN_SETTINGS: ${{ github.workspace }}/.github/maven-settings.xml
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
@@ -85,8 +88,6 @@ jobs:
 
       - name: Run Maven clean verify
         env:
-          MAVEN_OPTS: -Dmaven.repo.local=${{ github.workspace }}/.m2/repository
-          MAVEN_SETTINGS: ${{ github.workspace }}/.github/maven-settings.xml
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
@@ -94,8 +95,6 @@ jobs:
 
       - name: Verify Javadoc generation for jdk and aws modules
         env:
-          MAVEN_OPTS: -Dmaven.repo.local=${{ github.workspace }}/.m2/repository
-          MAVEN_SETTINGS: ${{ github.workspace }}/.github/maven-settings.xml
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
@@ -104,8 +103,6 @@ jobs:
       - name: Deploy com.festivaltap:jdk and com.festivaltap:aws to GitHub Packages on main push
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
-          MAVEN_OPTS: -Dmaven.repo.local=${{ github.workspace }}/.m2/repository
-          MAVEN_SETTINGS: ${{ github.workspace }}/.github/maven-settings.xml
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash

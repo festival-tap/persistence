@@ -15,7 +15,7 @@ import java.util.UUID;
  * <ol>
  *   <li>{@link #encode(TapEventDto)} &mdash; serializes a {@link TapEventDto} into a delimited string.</li>
  *   <li>{@link #decode(String)} &mdash; parses a delimited string back into a {@link TapEventDto}.</li>
- * </ol>[cite: 1]
+ * </ol>
  */
 public final class DynamoDbTapEventCodec implements DynamoDbCodec<TapEventDto> {
 
@@ -25,7 +25,7 @@ public final class DynamoDbTapEventCodec implements DynamoDbCodec<TapEventDto> {
      *
      * @param item tap event DTO to encode; must not be null
      * @return pipe-delimited string representation of the tap event
-     * @throws NullPointerException if {@code item} is {@code null}[cite: 1]
+     * @throws NullPointerException if {@code item} is {@code null}
      */
     @Override
     public String encode(TapEventDto item) {
@@ -46,7 +46,7 @@ public final class DynamoDbTapEventCodec implements DynamoDbCodec<TapEventDto> {
      * @return decoded {@link TapEventDto} instance
      * @throws NullPointerException if {@code raw} is {@code null}
      * @throws IllegalArgumentException if the string does not contain five pipe-delimited parts
-     *         or any field fails parsing ({@code long}, {@link UUID}, or {@link Instant})[cite: 1]
+     *         or any field fails parsing ({@code long}, {@link UUID}, or {@link Instant})
      */
     @Override
     public TapEventDto decode(String raw) {

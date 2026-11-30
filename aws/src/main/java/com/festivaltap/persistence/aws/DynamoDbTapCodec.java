@@ -6,22 +6,22 @@ import java.util.Objects;
 
 /**
  * Zero-framework {@link DynamoDbCodec} converting {@link TapDto} instances to and from
- * pipe-delimited strings ({@code id|flowVolume}) for DynamoDB storage[cite: 1].
+ * pipe-delimited strings ({@code id|flowVolume}) for DynamoDB storage.
  *
  * <h2>Methods</h2>
  * <ol>
- *   <li>{@link #encode(TapDto)} &mdash; serializes a {@link TapDto} into a delimited string[cite: 1].</li>
- *   <li>{@link #decode(String)} &mdash; parses a delimited string back into a {@link TapDto}[cite: 1].</li>
+ *   <li>{@link #encode(TapDto)} &mdash; serializes a {@link TapDto} into a delimited string.</li>
+ *   <li>{@link #decode(String)} &mdash; parses a delimited string back into a {@link TapDto}.</li>
  * </ol>
  */
 public final class DynamoDbTapCodec implements DynamoDbCodec<TapDto> {
 
     /**
-     * Encodes a {@link TapDto} as {@code <id>|<flowVolume>}[cite: 1].
+     * Encodes a {@link TapDto} as {@code <id>|<flowVolume>}.
      *
-     * @param item tap DTO to encode; must not be null[cite: 1]
-     * @return pipe-delimited string representation of the tap[cite: 1]
-     * @throws NullPointerException if {@code item} is {@code null}[cite: 1]
+     * @param item tap DTO to encode; must not be null
+     * @return pipe-delimited string representation of the tap
+     * @throws NullPointerException if {@code item} is {@code null}
      */
     @Override
     public String encode(TapDto item) {
@@ -30,12 +30,12 @@ public final class DynamoDbTapCodec implements DynamoDbCodec<TapDto> {
     }
 
     /**
-     * Decodes a pipe-delimited string ({@code <id>|<flowVolume>}) into a {@link TapDto}[cite: 1].
+     * Decodes a pipe-delimited string ({@code <id>|<flowVolume>}) into a {@link TapDto}.
      *
-     * @param raw encoded string to decode; must not be null[cite: 1]
-     * @return decoded {@link TapDto} instance[cite: 1]
-     * @throws NullPointerException if {@code raw} is {@code null}[cite: 1]
-     * @throws IllegalArgumentException if the delimiter is missing or the flow volume is not a valid {@code double}[cite: 1]
+     * @param raw encoded string to decode; must not be null
+     * @return decoded {@link TapDto} instance
+     * @throws NullPointerException if {@code raw} is {@code null}
+     * @throws IllegalArgumentException if the delimiter is missing or the flow volume is not a valid {@code double}
      */
     @Override
     public TapDto decode(String raw) {
