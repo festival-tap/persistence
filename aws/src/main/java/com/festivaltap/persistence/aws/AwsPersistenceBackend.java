@@ -1,7 +1,7 @@
 package com.festivaltap.persistence.aws;
 
-import com.festival.tap.core.ports.dto.TapDto;
-import com.festival.tap.core.ports.dto.TapEventDto;
+import com.festivaltap.core.ports.dto.TapDto;
+import com.festivaltap.core.ports.dto.TapEventDto;
 import com.festivaltap.persistence.PersistenceEngine;
 import com.sugarcoatlabs.persistence.dynamodb.DynamoDb;
 import com.sugarcoatlabs.persistence.dynamodb.DynamoDbCodec;

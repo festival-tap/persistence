@@ -1,9 +1,9 @@
 package com.festivaltap.persistence;
 
-import com.festival.tap.core.ports.dto.TapEventDto;
-import com.festival.tap.core.ports.exception.TapConflictException;
-import com.festival.tap.core.ports.out.TapEventFetchingPort;
-import com.festival.tap.core.ports.out.TapEventPublishingPort;
+import com.festivaltap.core.ports.dto.TapEventDto;
+import com.festivaltap.core.ports.exception.TapConflictException;
+import com.festivaltap.core.ports.out.TapEventFetchingPort;
+import com.festivaltap.core.ports.out.TapEventPublishingPort;
 import com.sugarcoatlabs.persistence.event.EventStreamEngine;
 import com.sugarcoatlabs.persistence.exception.DuplicateEventException;
 import com.sugarcoatlabs.persistence.exception.OptimisticConcurrencyException;

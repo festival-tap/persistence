@@ -1,6 +1,6 @@
 package com.festivaltap.persistence.aws;
 
-import com.festival.tap.core.ports.dto.TapDto;
+import com.festivaltap.core.ports.dto.TapDto;
 import com.sugarcoatlabs.persistence.dynamodb.DynamoDbCodec;
 import java.util.Objects;
 

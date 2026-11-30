@@ -1,13 +1,13 @@
 package com.festivaltap.persistence;
 
-import com.festival.tap.core.ports.out.TapEventFetchingPort;
-import com.festival.tap.core.ports.out.TapEventPublishingPort;
-import com.festival.tap.core.ports.out.TapRegistryPort;
+import com.festivaltap.core.ports.out.TapEventFetchingPort;
+import com.festivaltap.core.ports.out.TapEventPublishingPort;
+import com.festivaltap.core.ports.out.TapRegistryPort;
 import java.util.Objects;
 
 /**
  * Public entry point wiring a {@link PersistenceEngine} backend into outbound port adapters
- * defined by {@code com.festivaltap:ports}.
+ * defined by {@code com.festivaltap:core-ports}.
  *
  * <h2>Methods &amp; Nested Types</h2>
  * <ol>

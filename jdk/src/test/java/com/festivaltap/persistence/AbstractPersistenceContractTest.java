@@ -1,9 +1,9 @@
 package com.festivaltap.persistence;
 
-import com.festival.tap.core.ports.dto.TapDto;
-import com.festival.tap.core.ports.dto.TapEventDto;
-import com.festival.tap.core.ports.exception.InvalidTapCommandException;
-import com.festival.tap.core.ports.exception.TapConflictException;
+import com.festivaltap.core.ports.dto.TapDto;
+import com.festivaltap.core.ports.dto.TapEventDto;
+import com.festivaltap.core.ports.exception.InvalidTapCommandException;
+import com.festivaltap.core.ports.exception.TapConflictException;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;

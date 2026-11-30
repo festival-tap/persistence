@@ -1,7 +1,7 @@
 package com.festivaltap.persistence.aws;
 
-import com.festival.tap.core.ports.dto.TapDto;
-import com.festival.tap.core.ports.dto.TapEventDto;
+import com.festivaltap.core.ports.dto.TapDto;
+import com.festivaltap.core.ports.dto.TapEventDto;
 import com.festivaltap.persistence.AbstractPersistenceContractTest;
 import com.festivaltap.persistence.Persistence;
 import com.festivaltap.persistence.PersistenceEngine;

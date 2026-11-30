@@ -1,8 +1,8 @@
 package com.festivaltap.persistence;
 
-import com.festival.tap.core.ports.dto.TapDto;
-import com.festival.tap.core.ports.exception.InvalidTapCommandException;
-import com.festival.tap.core.ports.out.TapRegistryPort;
+import com.festivaltap.core.ports.dto.TapDto;
+import com.festivaltap.core.ports.exception.InvalidTapCommandException;
+import com.festivaltap.core.ports.out.TapRegistryPort;
 import com.sugarcoatlabs.persistence.exception.DuplicateEntityException;
 import com.sugarcoatlabs.persistence.state.StateStoreEngine;
 import java.util.List;
