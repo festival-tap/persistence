@@ -8,8 +8,8 @@
 #   2. Set up JDK 24 (Temurin, Maven cache via actions/setup-java@v4)
 #   3. Verify multi-module layout (pom.xml, jdk/pom.xml, aws/pom.xml, jdk/src/{main,test}/java,
 #      aws/src/{main,test}/java; fail if legacy jdk/src/java or aws/src/java exist)
-#   4. Configure Maven settings for GitHub Packages (.github/maven-settings.xml with 'github' server
-#      using GITHUB_ACTOR and GITHUB_TOKEN)
+#   4. Configure Maven settings for GitHub Packages (.github/maven-settings.xml with 'github' and
+#      'github-sugarcoat-labs-core' servers using GITHUB_ACTOR and GITHUB_TOKEN)
 #   5. Run Maven clean verify with local repo .m2/repository
 #   6. Verify Javadoc generation for jdk and aws modules (javadoc:jar -DskipTests)
 #   7. Deploy com.festivaltap:jdk and com.festivaltap:aws to GitHub Packages on push to refs/heads/main
@@ -79,6 +79,11 @@ jobs:
             <servers>
               <server>
                 <id>github</id>
+                <username>${env.GITHUB_ACTOR}</username>
+                <password>${env.GITHUB_TOKEN}</password>
+              </server>
+              <server>
+                <id>github-sugarcoat-labs-core</id>
                 <username>${env.GITHUB_ACTOR}</username>
                 <password>${env.GITHUB_TOKEN}</password>
               </server>

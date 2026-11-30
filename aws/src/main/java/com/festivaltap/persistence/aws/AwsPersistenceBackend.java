@@ -14,10 +14,10 @@ import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 /**
  * AWS DynamoDB {@link PersistenceEngine} implementation that wires generic
  * {@code sugarcoat-labs} DynamoDB state store and event stream engines to
- * {@code festival-tap} boundary DTOs ({@link TapDto} and {@link TapEventDto})[cite: 1, 2, 8].
+ * {@code festival-tap} boundary DTOs ({@link TapDto} and {@link TapEventDto}).
  *
  * <p>This class acts as a thin wiring adapter over {@link DynamoDb} and does not
- * re-test underlying DynamoDB engine behavior already verified by {@code sugarcoat-labs}[cite: 2, 8].
+ * re-test underlying DynamoDB engine behavior already verified by {@code sugarcoat-labs}.
  *
  * <h2>Methods</h2>
  * <ol>

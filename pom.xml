@@ -26,6 +26,17 @@
         <sugarcoat.persistence.version>1.0.0</sugarcoat.persistence.version>
     </properties>
 
+    <repositories>
+        <repository>
+            <id>github</id>
+            <url>https://maven.pkg.github.com/festivaltap/ports</url>
+        </repository>
+        <repository>
+            <id>github-sugarcoat-labs-core</id>
+            <url>https://maven.pkg.github.com/sugarcoat-labs/persistence-engines</url>
+        </repository>
+    </repositories>
+
     <dependencyManagement>
         <dependencies>
             <dependency>
