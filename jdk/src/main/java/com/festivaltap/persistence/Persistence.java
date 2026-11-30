@@ -1,8 +1,9 @@
 package com.festivaltap.persistence;
 
-import com.festivaltap.core.ports.out.TapEventFetchingPort;
-import com.festivaltap.core.ports.out.TapEventPublishingPort;
-import com.festivaltap.core.ports.out.TapRegistryPort;
+import com.festival.tap.core.ports.out.TapEventFetchingPort;
+import com.festival.tap.core.ports.out.TapEventPublishingPort;
+import com.festival.tap.core.ports.out.TapRegistryPort;
+
 import java.util.Objects;
 
 /**

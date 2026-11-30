@@ -24,7 +24,7 @@
     <dependencies>
         <dependency>
             <groupId>com.festivaltap</groupId>
-            <artifactId>core-ports</artifactId>
+            <artifactId>ports</artifactId>
         </dependency>
         <dependency>
             <groupId>com.sugarcoatlabs</groupId>

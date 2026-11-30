@@ -1,9 +1,9 @@
 package com.festivaltap.persistence;
 
-import com.festivaltap.core.exception.SequenceConflictException;
-import com.festivaltap.core.model.TapEvent;
-import com.festivaltap.core.ports.out.TapEventFetchingPort;
-import com.festivaltap.core.ports.out.TapEventPublishingPort;
+import com.festival.tap.core.ports.dto.TapEventDto;
+import com.festival.tap.core.ports.exception.TapConflictException;
+import com.festival.tap.core.ports.out.TapEventFetchingPort;
+import com.festival.tap.core.ports.out.TapEventPublishingPort;
 import com.sugarcoatlabs.persistence.event.EventStreamEngine;
 import com.sugarcoatlabs.persistence.exception.DuplicateEventException;
 import com.sugarcoatlabs.persistence.exception.OptimisticConcurrencyException;
@@ -13,112 +13,56 @@ import java.util.UUID;
 
 /**
  * Package-private holder grouping pure-JDK port adapters over an {@link EventStreamEngine}
- * for {@link TapEvent} streams.
- *
- * <h2>Nested Types</h2>
- * <ol>
- *   <li>{@link FetchingAdapter} &mdash; implements {@link TapEventFetchingPort} for reading tap
- *       events and sequence numbers.</li>
- *   <li>{@link PublishingAdapter} &mdash; implements {@link TapEventPublishingPort} for appending
- *       tap events with optimistic concurrency and duplicate-event translation.</li>
- * </ol>
+ * for {@link TapEventDto} streams.
  */
 final class JDKTapEventStore {
+
+    private static final String SEQUENCE_CONFLICT_CODE = "SEQUENCE_CONFLICT";
 
     private JDKTapEventStore() {
     }
 
-    /**
-     * Pure-JDK {@link TapEventFetchingPort} adapter delegating read and sequence queries to an
-     * {@link EventStreamEngine}.
-     *
-     * <h2>Methods</h2>
-     * <ol>
-     *   <li>{@link #streamForTap(String)} &mdash; returns all persisted events for a tap.</li>
-     *   <li>{@link #getCurrentSequenceNumber(String)} &mdash; returns the current sequence number
-     *       for a tap.</li>
-     * </ol>
-     */
     static final class FetchingAdapter implements TapEventFetchingPort {
 
-        private final EventStreamEngine<String, UUID, TapEvent> stream;
+        private final EventStreamEngine<String, UUID, TapEventDto> stream;
 
-        /**
-         * Creates a fetching adapter backed by the given event stream engine.
-         *
-         * @param stream event stream engine keyed by tap ID and event {@link UUID}; must not be null
-         * @throws NullPointerException if {@code stream} is {@code null}
-         */
-        FetchingAdapter(EventStreamEngine<String, UUID, TapEvent> stream) {
+        FetchingAdapter(EventStreamEngine<String, UUID, TapEventDto> stream) {
             this.stream = Objects.requireNonNull(stream, "stream must not be null");
         }
 
-        /**
-         * Returns the ordered list of {@link TapEvent} records for the specified tap.
-         *
-         * @param tapId identifier of the tap; must not be null
-         * @return list of events for the given tap
-         * @throws NullPointerException if {@code tapId} is {@code null}
-         */
-        @Override
-        public List<TapEvent> streamForTap(String tapId) {
-            Objects.requireNonNull(tapId, "tapId must not be null");
-            return stream.stream(tapId);
-        }
-
-        /**
-         * Returns the latest sequence number recorded for the specified tap.
-         *
-         * @param tapId identifier of the tap; must not be null
-         * @return current sequence number for the tap
-         * @throws NullPointerException if {@code tapId} is {@code null}
-         */
         @Override
         public long getCurrentSequenceNumber(String tapId) {
-            Objects.requireNonNull(tapId, "tapId must not be null");
+            requireNonBlankTapId(tapId);
             return stream.currentSequence(tapId);
+        }
+
+        @Override
+        public List<TapEventDto> streamForTap(String tapId) {
+            requireNonBlankTapId(tapId);
+            return List.copyOf(stream.stream(tapId));
         }
     }
 
-    /**
-     * Pure-JDK {@link TapEventPublishingPort} adapter delegating event appends to an
-     * {@link EventStreamEngine} and translating stream conflicts into
-     * {@link SequenceConflictException}.
-     *
-     * <h2>Methods</h2>
-     * <ol>
-     *   <li>{@link #append(TapEvent, long)} &mdash; appends a {@link TapEvent} at an
-     *       expected sequence number, translating concurrency or duplicate errors into
-     *       {@link SequenceConflictException}.</li>
-     * </ol>
-     */
     static final class PublishingAdapter implements TapEventPublishingPort {
 
-        private final EventStreamEngine<String, UUID, TapEvent> stream;
+        private final EventStreamEngine<String, UUID, TapEventDto> stream;
 
-        /**
-         * Creates a publishing adapter backed by the given event stream engine.
-         *
-         * @param stream event stream engine keyed by tap ID and event {@link UUID}; must not be null
-         * @throws NullPointerException if {@code stream} is {@code null}
-         */
-        PublishingAdapter(EventStreamEngine<String, UUID, TapEvent> stream) {
+        PublishingAdapter(EventStreamEngine<String, UUID, TapEventDto> stream) {
             this.stream = Objects.requireNonNull(stream, "stream must not be null");
         }
 
-        /**
-         * Appends a {@link TapEvent} to the tap's event stream when the expected sequence
-         * number matches and the event ID is not a duplicate.
-         *
-         * @param event event record to append; must not be null
-         * @param expectedSequenceNumber expected current stream sequence number before appending
-         * @throws NullPointerException if {@code event} is {@code null}
-         * @throws SequenceConflictException if {@link OptimisticConcurrencyException} or
-         *         {@link DuplicateEventException} occurs
-         */
         @Override
-        public void append(TapEvent event, long expectedSequenceNumber) {
-            Objects.requireNonNull(event, "event must not be null");
+        public void append(TapEventDto event, long expectedSequenceNumber) {
+            if (event == null) {
+                throw new IllegalArgumentException("event must not be null");
+            }
+            if (expectedSequenceNumber < 1L) {
+                throw new IllegalArgumentException("expectedSequenceNumber must be >= 1, got: " + expectedSequenceNumber);
+            }
+            requireNonBlankTapId(event.tapId());
+            if (event.eventId() == null) {
+                throw new IllegalArgumentException("event.eventId must not be null");
+            }
             try {
                 stream.append(
                         event.tapId(),
@@ -128,12 +72,19 @@ final class JDKTapEventStore {
                         event
                 );
             } catch (OptimisticConcurrencyException | DuplicateEventException ex) {
-                throw new SequenceConflictException(
+                throw new TapConflictException(
                         "Conflict appending event " + event.eventId() + " for tap " + event.tapId()
                                 + " at expected sequence " + expectedSequenceNumber,
+                        SEQUENCE_CONFLICT_CODE,
                         ex
                 );
             }
+        }
+    }
+
+    private static void requireNonBlankTapId(String tapId) {
+        if (tapId == null || tapId.isBlank()) {
+            throw new IllegalArgumentException("tapId must not be null or blank");
         }
     }
 }
