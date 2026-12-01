@@ -5,40 +5,89 @@
                              http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <parent>
-        <groupId>com.festivaltap</groupId>
-        <artifactId>persistence</artifactId>
-        <version>1.0.0</version>
-    </parent>
-
+    <groupId>com.festivaltap</groupId>
     <artifactId>persistence-jdk</artifactId>
+    <version>1.0.0</version>
     <packaging>jar</packaging>
 
     <name>Festival Tap - Persistence JDK</name>
     <description>Outbound port connectors and pure-JDK persistence engine without AWS SDK dependencies.</description>
 
     <properties>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <maven.compiler.release>24</maven.compiler.release>
+        <junit.jupiter.version>5.11.4</junit.jupiter.version>
+        <festivaltap.ports.version>1.0.0</festivaltap.ports.version>
+        <sugarcoat.persistence.version>1.0.0</sugarcoat.persistence.version>
         <maven.deploy.skip>false</maven.deploy.skip>
     </properties>
+
+    <repositories>
+        <repository>
+            <id>github</id>
+            <url>https://maven.pkg.github.com/festival-tap/core</url>
+        </repository>
+        <repository>
+            <id>github-festival-tap</id>
+            <url>https://maven.pkg.github.com/festival-tap/ports</url>
+        </repository>
+        <repository>
+            <id>github-sugarcoat-labs-core</id>
+            <url>https://maven.pkg.github.com/sugarcoat-labs/persistence-engines</url>
+        </repository>
+        <repository>
+            <id>github-sugarcoat-labs-dynamodb</id>
+            <url>https://maven.pkg.github.com/sugarcoat-labs/persistence-engines-dynamodb</url>
+        </repository>
+    </repositories>
+
+    <distributionManagement>
+        <repository>
+            <id>github</id>
+            <name>GitHub Packages</name>
+            <url>https://maven.pkg.github.com/festival-tap/persistence</url>
+        </repository>
+        <snapshotRepository>
+            <id>github</id>
+            <name>GitHub Packages</name>
+            <url>https://maven.pkg.github.com/festival-tap/persistence</url>
+        </snapshotRepository>
+    </distributionManagement>
 
     <dependencies>
         <dependency>
             <groupId>com.festivaltap</groupId>
             <artifactId>ports</artifactId>
+            <version>${festivaltap.ports.version}</version>
         </dependency>
         <dependency>
             <groupId>com.sugarcoatlabs</groupId>
             <artifactId>persistence-engines-core</artifactId>
+            <version>${sugarcoat.persistence.version}</version>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
+            <version>${junit.jupiter.version}</version>
             <scope>test</scope>
         </dependency>
     </dependencies>
 
     <build>
         <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.13.0</version>
+                <configuration>
+                    <release>${maven.compiler.release}</release>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.5.2</version>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-jar-plugin</artifactId>
@@ -54,6 +103,7 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-enforcer-plugin</artifactId>
+                <version>3.5.0</version>
                 <executions>
                     <execution>
                         <id>enforce-no-aws-in-jdk</id>
