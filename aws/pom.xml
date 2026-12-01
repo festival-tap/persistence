@@ -20,7 +20,7 @@
         <festivaltap.ports.version>1.0.0</festivaltap.ports.version>
         <festivaltap.persistence.version>1.0.0</festivaltap.persistence.version>
         <sugarcoat.persistence.version>1.0.0</sugarcoat.persistence.version>
-        <maven.deploy.skip>true</maven.deploy.skip>
+        <maven.deploy.skip>false</maven.deploy.skip>
     </properties>
 
     <repositories>
